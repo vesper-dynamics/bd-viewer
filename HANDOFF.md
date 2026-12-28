@@ -1,0 +1,18 @@
+# Development checkpoint · 0.5.0-dev
+
+Native read-only image and PDF viewer. Six core tests cover bounded catalog
+and symlink refusal, EXIF decoding/truncation, continuous viewport geometry,
+pixel-exact rotation without changing the source, two-frame GIF animation and
+real Poppler rendering of two distinct PDF pages with invalid-page rejection.
+Strict format, Clippy, documentation and headless PNG/PDF render checks passed.
+Both real private-nested Wayland windows mapped and screenshots were visually
+inspected: correct image and PDF viewport, titlebar, path field, page buttons
+and scale/status. Synthetic fixtures only; no actual documents, running
+Plasma session, host settings or packages touched.
+
+`bd-files` explicitly launches Viewer for its supported image/PDF types when
+on PATH or in the sibling development build. The literal argv test and Files
+headless check passed. Physical dragging/keyboard, file-picker portal and
+high-refresh latency remain unverified; screenshot invocation belongs to the
+compositor. PDF is bounded raster view; animated GIF is capped; lossless rotation
+is display-only (there is no file export or in-place edit).

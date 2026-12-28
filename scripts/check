@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+cargo fmt --all --check
+cargo check --locked --all-targets
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo build --locked
+RUSTDOCFLAGS="${RUSTDOCFLAGS:-} -D warnings" cargo doc --locked --no-deps
+target=${CARGO_TARGET_DIR:-target}
+tmp=$(mktemp -d /tmp/bd-viewer-check.XXXXXX)
+trap 'rm -r -- "$tmp"' EXIT
+mkdir -p "$tmp"/home "$tmp"/config "$tmp"/data "$tmp"/cache "$tmp"/run "$tmp"/fixture
+chmod 700 "$tmp/run"
+./scripts/fixture "$tmp/fixture"
+env -i PATH=/usr/bin:/bin HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_CACHE_HOME="$tmp/cache" XDG_RUNTIME_DIR="$tmp/run" LIBGL_ALWAYS_SOFTWARE=1 timeout 25s "$target/debug/bd-viewer" --headless-check "$tmp/fixture/synthetic.png"
+if command -v pdfinfo >/dev/null && command -v pdftoppm >/dev/null; then
+  env -i PATH=/usr/bin:/bin HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_CACHE_HOME="$tmp/cache" XDG_RUNTIME_DIR="$tmp/run" LIBGL_ALWAYS_SOFTWARE=1 timeout 25s "$target/debug/bd-viewer" --headless-check "$tmp/fixture/synthetic.pdf"
+fi
+if command -v desktop-file-validate >/dev/null; then desktop-file-validate assets/org.babydragon.viewer.desktop; fi

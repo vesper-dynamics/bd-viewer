@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Isolated nested render. Never connect to Plasma, physical DRM or host X sockets.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root="$PWD"
+target="$(realpath -m "${CARGO_TARGET_DIR:-target}")"
+format="${BD_VIEWER_SMOKE_FORMAT:-png}"
+case "$format" in png|pdf) ;; *) echo "Use BD_VIEWER_SMOKE_FORMAT=png or pdf" >&2;exit 2;; esac
+if [[ "${1:-}" != --isolated ]]; then
+    cargo build --locked --bin bd-viewer --example viewer-capture
+    (cd ../bd-compositor && cargo build --locked)
+    comp="$root/../bd-compositor/target/debug/bd-compositor"
+    if [[ -n "${CARGO_TARGET_DIR:-}" ]]; then comp="$target/debug/bd-compositor"; fi
+    mkdir -p "$root/target"
+    exec unshare --user --map-root-user --mount --net --propagation private bash -c '
+      set -e
+      mount -t tmpfs -o mode=1777,size=256M tmpfs /tmp
+      mkdir -m1777 /tmp/.X11-unix
+      exec "$1/scripts/visual-smoke" --isolated "$2" "$3"
+    ' bash "$root" "$target" "$comp"
+fi
+test "$(id -u)" = 0
+test "$(stat -f -c %T /tmp)" = tmpfs
+test ! -e /tmp/.X0-lock
+target=$2
+comp_binary=$3
+tmp=$(mktemp -d /tmp/bd-viewer-smoke.XXXXXX)
+mkdir -p "$tmp"/{home,run,config,cache,data,fixture}
+chmod 700 "$tmp/run"
+"$root/scripts/fixture" "$tmp/fixture"
+cat >"$tmp/check.sh" <<'INNER'
+set -euo pipefail
+host= comp= app=
+cleanup(){ for pid in "${app:-}" "${comp:-}" "${host:-}";do [[ -z "$pid" ]]||kill -TERM "$pid" 2>/dev/null||true;done; }
+trap cleanup EXIT
+kwin_wayland --virtual --no-lockscreen --no-global-shortcuts --no-kactivities --socket bd-host --width 1440 --height 900 >"$TMPROOT/host.log" 2>&1 & host=$!
+for i in $(seq 1 100);do [[ -S "$XDG_RUNTIME_DIR/bd-host" ]]&&break;sleep .1;done
+test -S "$XDG_RUNTIME_DIR/bd-host"
+WAYLAND_DISPLAY=bd-host "$COMP" --nested --screencopy on --shell-program /usr/bin/sleep --shell-arg 30 >"$TMPROOT/comp.log" 2>&1 & comp=$!
+for i in $(seq 1 100);do [[ -S "$XDG_RUNTIME_DIR/bd-dragon-1" ]]&&break;sleep .1;done
+test -S "$XDG_RUNTIME_DIR/bd-dragon-1"
+WAYLAND_DISPLAY=bd-dragon-1 "$APP" "$TMPROOT/fixture/synthetic.$FORMAT" >"$TMPROOT/app.log" 2>&1 & app=$!
+python3 - "$comp" <<'PY'
+import os,json,socket,time,sys
+state={}
+for _ in range(100):
+    try:
+        for pid in open(f'/proc/{sys.argv[1]}/task/{sys.argv[1]}/children').read().split():
+            env=dict(x.split(b'=',1) for x in open(f'/proc/{pid}/environ','rb').read().split(b'\0') if b'=' in x)
+            path,token=env.get(b'BD_CONTROL_SOCKET'),env.get(b'BD_CONTROL_TOKEN')
+            if not path or not token:continue
+            with socket.socket(socket.AF_UNIX) as s:
+                s.settimeout(.5);s.connect(path);s.sendall(json.dumps({'version':1,'token':token.decode(),'action':{'kind':'snapshot'}}).encode()+b'\n')
+                state=json.loads(s.makefile('rb').readline())
+            if state.get('ok') and len(state.get('windows',[])) == 1:
+                print('PASS native GPUI viewer mapped in isolated nested compositor');sys.exit(0)
+    except (OSError,ValueError,KeyError):pass
+    time.sleep(.1)
+print('Final private snapshot:',state)
+raise SystemExit('Viewer window did not map')
+PY
+sleep .5
+WAYLAND_DISPLAY=bd-dragon-1 BD_VIEWER_CAPTURE=private "$CAPTURE" "$SCREENSHOT"
+kill -0 "$comp";kill -0 "$app"
+INNER
+env -i PATH=/usr/bin:/bin USER="${USER:-fixture}" HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" XDG_DATA_HOME="$tmp/data" LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=offscreen TMPROOT="$tmp" APP="$target/debug/bd-viewer" COMP="$comp_binary" CAPTURE="$target/debug/examples/viewer-capture" FORMAT="$format" SCREENSHOT="$root/target/visual-smoke-$format.png" timeout -k 2s 30s "$root/../baby-dragon/scripts/private-bus" bash "$tmp/check.sh" || { cat "$tmp"/{host,comp,app}.log;exit 1; }

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Baby Dragon Viewer
+GenericName=Image and PDF Viewer
+Comment=Browse local images and PDF documents
+Exec=bd-viewer %f
+TryExec=bd-viewer
+Icon=org.babydragon.viewer
+Terminal=false
+Categories=Graphics;Viewer;
+MimeType=image/png;image/jpeg;image/webp;image/gif;application/pdf;
+StartupWMClass=org.babydragon.viewer
+Keywords=image;photo;PDF;document;viewer;
