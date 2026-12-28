@@ -16,7 +16,12 @@ pub fn extension(path: &Path) -> String {
         .to_ascii_lowercase()
 }
 pub fn discover(path: &Path) -> Result<(Vec<PathBuf>, usize), String> {
-    let folder = if path.is_dir() {
+    let metadata = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    if metadata.file_type().is_symlink() {
+        return Err("Choose a regular file or folder, not a symbolic link".into());
+    }
+    let directory = metadata.is_dir();
+    let folder = if directory {
         path
     } else {
         path.parent()
@@ -37,7 +42,7 @@ pub fn discover(path: &Path) -> Result<(Vec<PathBuf>, usize), String> {
     if found.is_empty() {
         return Err("No supported images or PDFs in this folder".into());
     }
-    let selected = if path.is_dir() {
+    let selected = if directory {
         0
     } else {
         found
@@ -63,5 +68,7 @@ mod tests {
         assert_eq!(index, 1);
         assert_eq!(files[0].file_name().unwrap(), "a.pdf");
         assert!(discover(&root.path().join("link.png")).is_err());
+        std::os::unix::fs::symlink(root.path(), root.path().join("linked-folder")).unwrap();
+        assert!(discover(&root.path().join("linked-folder")).is_err());
     }
 }

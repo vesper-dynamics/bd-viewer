@@ -1,5 +1,9 @@
 # Development checkpoint · 0.5.0-dev
 
+## 2026-12-28 · Audit tightening
+
+The catalog now rejects an explicitly selected symlink folder as well as a linked file; no traversal via a selected final symbolic link. The catalog regression test covers both.
+
 Native read-only image and PDF viewer. Seven core tests cover bounded catalog
 and symlink refusal, EXIF decoding/truncation, continuous viewport geometry,
 pixel-exact rotation without changing the source, two-frame GIF animation and
