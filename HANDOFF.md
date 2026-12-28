@@ -1,6 +1,6 @@
 # Development checkpoint · 0.5.0-dev
 
-Native read-only image and PDF viewer. Six core tests cover bounded catalog
+Native read-only image and PDF viewer. Seven core tests cover bounded catalog
 and symlink refusal, EXIF decoding/truncation, continuous viewport geometry,
 pixel-exact rotation without changing the source, two-frame GIF animation and
 real Poppler rendering of two distinct PDF pages with invalid-page rejection.
@@ -12,7 +12,10 @@ Plasma session, host settings or packages touched.
 
 `bd-files` explicitly launches Viewer for its supported image/PDF types when
 on PATH or in the sibling development build. The literal argv test and Files
-headless check passed. Physical dragging/keyboard, file-picker portal and
-high-refresh latency remain unverified; screenshot invocation belongs to the
-compositor. PDF is bounded raster view; animated GIF is capped; lossless rotation
+headless check passed. An additional real disposable nested compositor test used the public
+`bd-viewer --capture` CLI, explicitly enabled screencopy, produced a 1280×800
+PNG, opened its own preview and refused to replace the file (hash unchanged).
+Non-Baby-Dragon display refusal checked before connection.
+Physical dragging/keyboard, file-picker portal and
+high-refresh latency remain unverified. PDF is bounded raster view; animated GIF is capped; lossless rotation
 is display-only (there is no file export or in-place edit).

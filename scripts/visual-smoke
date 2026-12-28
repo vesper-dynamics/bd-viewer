@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 root="$PWD"
 target="$(realpath -m "${CARGO_TARGET_DIR:-target}")"
 format="${BD_VIEWER_SMOKE_FORMAT:-png}"
-case "$format" in png|pdf) ;; *) echo "Use BD_VIEWER_SMOKE_FORMAT=png or pdf" >&2;exit 2;; esac
+case "$format" in png|pdf|capture) ;; *) echo "Use BD_VIEWER_SMOKE_FORMAT=png, pdf or capture" >&2;exit 2;; esac
 if [[ "${1:-}" != --isolated ]]; then
     cargo build --locked --bin bd-viewer --example viewer-capture
     (cd ../bd-compositor && cargo build --locked)
@@ -30,8 +30,8 @@ chmod 700 "$tmp/run"
 "$root/scripts/fixture" "$tmp/fixture"
 cat >"$tmp/check.sh" <<'INNER'
 set -euo pipefail
-host= comp= app=
-cleanup(){ for pid in "${app:-}" "${comp:-}" "${host:-}";do [[ -z "$pid" ]]||kill -TERM "$pid" 2>/dev/null||true;done; }
+host= comp= app= shot=
+cleanup(){ for pid in "${shot:-}" "${app:-}" "${comp:-}" "${host:-}";do [[ -z "$pid" ]]||kill -TERM "$pid" 2>/dev/null||true;done; }
 trap cleanup EXIT
 kwin_wayland --virtual --no-lockscreen --no-global-shortcuts --no-kactivities --socket bd-host --width 1440 --height 900 >"$TMPROOT/host.log" 2>&1 & host=$!
 for i in $(seq 1 100);do [[ -S "$XDG_RUNTIME_DIR/bd-host" ]]&&break;sleep .1;done
@@ -39,8 +39,10 @@ test -S "$XDG_RUNTIME_DIR/bd-host"
 WAYLAND_DISPLAY=bd-host "$COMP" --nested --screencopy on --shell-program /usr/bin/sleep --shell-arg 30 >"$TMPROOT/comp.log" 2>&1 & comp=$!
 for i in $(seq 1 100);do [[ -S "$XDG_RUNTIME_DIR/bd-dragon-1" ]]&&break;sleep .1;done
 test -S "$XDG_RUNTIME_DIR/bd-dragon-1"
-WAYLAND_DISPLAY=bd-dragon-1 "$APP" "$TMPROOT/fixture/synthetic.$FORMAT" >"$TMPROOT/app.log" 2>&1 & app=$!
-python3 - "$comp" <<'PY'
+fixture_format="$FORMAT"
+if [[ "$fixture_format" == capture ]]; then fixture_format=png; fi
+WAYLAND_DISPLAY=bd-dragon-1 "$APP" "$TMPROOT/fixture/synthetic.$fixture_format" >"$TMPROOT/app.log" 2>&1 & app=$!
+cat >"$TMPROOT/wait.py" <<'PY'
 import os,json,socket,time,sys
 state={}
 for _ in range(100):
@@ -52,14 +54,37 @@ for _ in range(100):
             with socket.socket(socket.AF_UNIX) as s:
                 s.settimeout(.5);s.connect(path);s.sendall(json.dumps({'version':1,'token':token.decode(),'action':{'kind':'snapshot'}}).encode()+b'\n')
                 state=json.loads(s.makefile('rb').readline())
-            if state.get('ok') and len(state.get('windows',[])) == 1:
-                print('PASS native GPUI viewer mapped in isolated nested compositor');sys.exit(0)
+            if state.get('ok') and len(state.get('windows',[])) == int(sys.argv[2]):
+                print(f'PASS {sys.argv[2]} native GPUI viewer window(s) mapped in isolated nested compositor');sys.exit(0)
     except (OSError,ValueError,KeyError):pass
     time.sleep(.1)
 print('Final private snapshot:',state)
 raise SystemExit('Viewer window did not map')
 PY
+python3 "$TMPROOT/wait.py" "$comp" 1
 sleep .5
+if [[ "$FORMAT" == capture ]]; then
+  destination="$TMPROOT/fixture/capture.png"
+  WAYLAND_DISPLAY=bd-dragon-1 "$APP" --capture "$destination" >"$TMPROOT/capture.log" 2>&1 & shot=$!
+  python3 "$TMPROOT/wait.py" "$comp" 2 || { cat "$TMPROOT/capture.log";exit 1; }
+  sleep .8
+  test -s "$destination"
+  checksum=$(sha256sum "$destination")
+  if WAYLAND_DISPLAY=bd-dragon-1 "$APP" --capture "$destination" >"$TMPROOT/refusal.log" 2>&1;then
+    echo "ERROR capture accepted existing output";exit 1
+  fi
+  [[ "$(sha256sum "$destination")" == "$checksum" ]]
+  python3 - "$destination" <<'PNG'
+import struct,sys
+with open(sys.argv[1],'rb') as image:
+    header=image.read(24)
+assert header.startswith(b'\x89PNG\r\n\x1a\n')
+width,height=struct.unpack('>II',header[16:24])
+assert width>0 and height>0
+print(f'Captured {width} × {height}')
+print('PASS explicit capture, preview maps, overwrite refused')
+PNG
+fi
 WAYLAND_DISPLAY=bd-dragon-1 BD_VIEWER_CAPTURE=private "$CAPTURE" "$SCREENSHOT"
 kill -0 "$comp";kill -0 "$app"
 INNER

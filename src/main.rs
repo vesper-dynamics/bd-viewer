@@ -5,20 +5,43 @@ use std::path::PathBuf;
 fn main() {
     let mut headless = false;
     let mut path = None;
+    let mut capture = false;
     for arg in std::env::args_os().skip(1) {
         if arg == "--help" || arg == "-h" {
             println!(
-                "bd-viewer [FILE|FOLDER]\nRead-only image and PDF viewer. Arrow keys browse; PgUp/PgDn change PDF pages; +/- zoom, F fit, R rotate view."
+                "bd-viewer [FILE|FOLDER] | --capture NEW.png\nRead-only image and PDF viewer. Arrow keys browse; PgUp/PgDn change PDF pages; +/- zoom, F fit, R rotate view."
             );
             return;
+        }
+        if arg == "--capture" {
+            if capture || path.is_some() {
+                eprintln!("Specify --capture NEW.png");
+                std::process::exit(2);
+            }
+            capture = true;
+            continue;
         }
         if arg == "--headless-check" {
             headless = true;
             continue;
         }
         if path.replace(PathBuf::from(arg)).is_some() {
-            eprintln!("Usage: bd-viewer [FILE|FOLDER]");
+            eprintln!("Usage: bd-viewer [FILE|FOLDER] | --capture NEW.png");
             std::process::exit(2)
+        }
+    }
+    if capture {
+        if headless {
+            eprintln!("Capture is never part of headless-check");
+            std::process::exit(2);
+        }
+        let Some(path) = path.as_ref() else {
+            eprintln!("Specify --capture NEW.png");
+            std::process::exit(2);
+        };
+        if let Err(error) = bd_viewer::capture::capture_to(path) {
+            eprintln!("Capture refused: {error}");
+            std::process::exit(2);
         }
     }
     if headless && path.is_none() {

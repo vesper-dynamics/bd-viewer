@@ -4,3 +4,5 @@ pub mod decode;
 pub mod exif;
 pub mod geometry;
 pub mod pdf;
+
+pub mod capture;

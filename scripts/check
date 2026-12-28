@@ -14,6 +14,10 @@ mkdir -p "$tmp"/home "$tmp"/config "$tmp"/data "$tmp"/cache "$tmp"/run "$tmp"/fi
 chmod 700 "$tmp/run"
 ./scripts/fixture "$tmp/fixture"
 env -i PATH=/usr/bin:/bin HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_CACHE_HOME="$tmp/cache" XDG_RUNTIME_DIR="$tmp/run" LIBGL_ALWAYS_SOFTWARE=1 timeout 25s "$target/debug/bd-viewer" --headless-check "$tmp/fixture/synthetic.png"
+if env -i PATH=/usr/bin:/bin HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" WAYLAND_DISPLAY=wayland-0 "$target/debug/bd-viewer" --capture "$tmp/refused.png"; then
+  echo "Unexpected host-display capture";exit 1
+fi
+test ! -e "$tmp/refused.png"
 if command -v pdfinfo >/dev/null && command -v pdftoppm >/dev/null; then
   env -i PATH=/usr/bin:/bin HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_CACHE_HOME="$tmp/cache" XDG_RUNTIME_DIR="$tmp/run" LIBGL_ALWAYS_SOFTWARE=1 timeout 25s "$target/debug/bd-viewer" --headless-check "$tmp/fixture/synthetic.pdf"
 fi
