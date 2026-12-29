@@ -5,14 +5,14 @@ cd "$(dirname "$0")/.."
 root="$PWD"
 target="$(realpath -m "${CARGO_TARGET_DIR:-target}")"
 format="${BD_VIEWER_SMOKE_FORMAT:-png}"
-case "$format" in png|pdf|capture) ;; *) echo "Use BD_VIEWER_SMOKE_FORMAT=png, pdf or capture" >&2;exit 2;; esac
+case "$format" in png|pdf|capture|wallpaper) ;; *) echo "Use BD_VIEWER_SMOKE_FORMAT=png, pdf, capture or wallpaper" >&2;exit 2;; esac
 if [[ "${1:-}" != --isolated ]]; then
     cargo build --locked --bin bd-viewer --example viewer-capture
     (cd ../bd-compositor && cargo build --locked)
     comp="$root/../bd-compositor/target/debug/bd-compositor"
     if [[ -n "${CARGO_TARGET_DIR:-}" ]]; then comp="$target/debug/bd-compositor"; fi
     mkdir -p "$root/target"
-    exec unshare --user --map-root-user --mount --net --propagation private bash -c '
+    exec unshare --user --map-root-user --mount --net --pid --fork --mount-proc --propagation private bash -c '
       set -e
       mount -t tmpfs -o mode=1777,size=256M tmpfs /tmp
       mkdir -m1777 /tmp/.X11-unix
@@ -28,6 +28,10 @@ tmp=$(mktemp -d /tmp/bd-viewer-smoke.XXXXXX)
 mkdir -p "$tmp"/{home,run,config,cache,data,fixture}
 chmod 700 "$tmp/run"
 "$root/scripts/fixture" "$tmp/fixture"
+if [[ "$format" == wallpaper ]]; then
+    # Fixed public Baby Dragon art only: never read an arbitrary host wallpaper.
+    cp -- "$root/../bd-desktop/assets/wallpapers/vesper-dusk-16x9.png" "$tmp/fixture/vesper-dusk.png"
+fi
 cat >"$tmp/check.sh" <<'INNER'
 set -euo pipefail
 host= comp= app= shot=
@@ -39,9 +43,10 @@ test -S "$XDG_RUNTIME_DIR/bd-host"
 WAYLAND_DISPLAY=bd-host "$COMP" --nested --screencopy on --shell-program /usr/bin/sleep --shell-arg 30 >"$TMPROOT/comp.log" 2>&1 & comp=$!
 for i in $(seq 1 100);do [[ -S "$XDG_RUNTIME_DIR/bd-dragon-1" ]]&&break;sleep .1;done
 test -S "$XDG_RUNTIME_DIR/bd-dragon-1"
-fixture_format="$FORMAT"
-if [[ "$fixture_format" == capture ]]; then fixture_format=png; fi
-WAYLAND_DISPLAY=bd-dragon-1 "$APP" "$TMPROOT/fixture/synthetic.$fixture_format" >"$TMPROOT/app.log" 2>&1 & app=$!
+fixture_file="synthetic.$FORMAT"
+if [[ "$FORMAT" == capture ]]; then fixture_file=synthetic.png; fi
+if [[ "$FORMAT" == wallpaper ]]; then fixture_file=vesper-dusk.png; fi
+WAYLAND_DISPLAY=bd-dragon-1 "$APP" "$TMPROOT/fixture/$fixture_file" >"$TMPROOT/app.log" 2>&1 & app=$!
 cat >"$TMPROOT/wait.py" <<'PY'
 import os,json,socket,time,sys
 state={}
@@ -88,4 +93,4 @@ fi
 WAYLAND_DISPLAY=bd-dragon-1 BD_VIEWER_CAPTURE=private "$CAPTURE" "$SCREENSHOT"
 kill -0 "$comp";kill -0 "$app"
 INNER
-env -i PATH=/usr/bin:/bin USER="${USER:-fixture}" HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" XDG_DATA_HOME="$tmp/data" LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=offscreen TMPROOT="$tmp" APP="$target/debug/bd-viewer" COMP="$comp_binary" CAPTURE="$target/debug/examples/viewer-capture" FORMAT="$format" SCREENSHOT="$root/target/visual-smoke-$format.png" timeout -k 2s 30s "$root/../baby-dragon/scripts/private-bus" bash "$tmp/check.sh" || { cat "$tmp"/{host,comp,app}.log;exit 1; }
+env -i PATH=/usr/bin:/bin USER=fixture HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" XDG_DATA_HOME="$tmp/data" LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=offscreen TMPROOT="$tmp" APP="$target/debug/bd-viewer" COMP="$comp_binary" CAPTURE="$target/debug/examples/viewer-capture" FORMAT="$format" SCREENSHOT="$root/target/visual-smoke-$format.png" timeout -k 2s 30s "$root/../baby-dragon/scripts/private-bus" bash "$tmp/check.sh" || { cat "$tmp"/{host,comp,app}.log;exit 1; }
