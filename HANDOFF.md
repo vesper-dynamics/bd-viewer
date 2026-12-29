@@ -23,3 +23,16 @@ Non-Baby-Dragon display refusal checked before connection.
 Physical dragging/keyboard, file-picker portal and
 high-refresh latency remain unverified. PDF is bounded raster view; animated GIF is capped; lossless rotation
 is display-only (there is no file export or in-place edit).
+
+## Content-first viewer
+
+A unified 42px draggable header shows only Open, available folder/page
+navigation, the filename at regular widths, and common zoom controls.
+The hamburger reveals typed Open path, zoom, fit, actual size, rotate and
+details; Ctrl+L shows the address field only while requested. Viewport
+geometry follows the compact header and conditional address/status bars.
+The picture and PDF canvas use the recovered space; floating window
+corners match Edit and Files. Strict checks passed; real private Wayland
+PNG, PDF, and public wallpaper fixtures opened, the menu opened/dismissed,
+and typed path form opened/cancelled. Source fixture hashes stayed unchanged.
+Physical pointer, keyboard and high-refresh runtime remain unverified.

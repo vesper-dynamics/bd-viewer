@@ -62,7 +62,12 @@ fn main() {
             cx.quit();
             return;
         };
-        let opened = cx.open_window(spec.options(cx, None), move |window, cx| {
+        let mut options = spec.options(cx, None);
+        #[cfg(target_os = "linux")]
+        {
+            options.window_background = gpui::WindowBackgroundAppearance::Transparent;
+        }
+        let opened = cx.open_window(options, move |window, cx| {
             window.set_window_title("Baby Dragon Viewer");
             cx.new(|cx| view::Viewer::new(path, window, cx))
         });

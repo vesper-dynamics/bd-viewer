@@ -26,12 +26,12 @@ cargo build --locked
 ## Features
 
 - Open PNG, JPEG, WebP, GIF (bounded animation) and PDF.
-- Open / Ctrl+O: choose a file using the native picker; Ctrl+L and Open path support typed file/folder paths without a picker or portal.
+- Open / Ctrl+O: choose a file using the native picker; Ctrl+L and Open path in the menu reveal a typed file/folder path without a picker or portal.
 - Left/right: previous/next supported regular file in its folder.
 - Page Up/Down: PDF page navigation.
 - Wheel / +/-: continuous zoom, drag image to pan.
-- F: fit image into viewport; 1: pixel scale; R/Shift+R: rotate display.
-- I: details including supported EXIF camera, lens, exposure and time fields.
+- Fit image into viewport with F; 1 selects pixel scale, and R/Shift+R rotates the display. Actual size and rotation are also in the menu.
+- I or Show details in the menu: supported EXIF camera, lens, exposure and time fields.
 - Live shared theme and real draggable native window chrome.
 
 ## Explicit screenshot capture

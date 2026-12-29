@@ -9,6 +9,7 @@ case "$format" in png|pdf|capture|wallpaper) ;; *) echo "Use BD_VIEWER_SMOKE_FOR
 if [[ "${1:-}" != --isolated ]]; then
     cargo build --locked --bin bd-viewer --example viewer-capture
     (cd ../bd-compositor && cargo build --locked)
+    (cd ../bd-desktop && cargo build --locked --example overview-input --example appearance-capture)
     comp="$root/../bd-compositor/target/debug/bd-compositor"
     if [[ -n "${CARGO_TARGET_DIR:-}" ]]; then comp="$target/debug/bd-compositor"; fi
     mkdir -p "$root/target"
@@ -24,7 +25,7 @@ test "$(stat -f -c %T /tmp)" = tmpfs
 test ! -e /tmp/.X0-lock
 target=$2
 comp_binary=$3
-tmp=$(mktemp -d /tmp/bd-viewer-smoke.XXXXXX)
+tmp=$(mktemp -d /tmp/bd-panel-layout-smoke.XXXXXX)
 mkdir -p "$tmp"/{home,run,config,cache,data,fixture}
 chmod 700 "$tmp/run"
 "$root/scripts/fixture" "$tmp/fixture"
@@ -32,6 +33,7 @@ if [[ "$format" == wallpaper ]]; then
     # Fixed public Baby Dragon art only: never read an arbitrary host wallpaper.
     cp -- "$root/../bd-desktop/assets/wallpapers/vesper-dusk-16x9.png" "$tmp/fixture/vesper-dusk.png"
 fi
+(cd "$tmp/fixture" && sha256sum * >"$tmp/fixture.sha")
 cat >"$tmp/check.sh" <<'INNER'
 set -euo pipefail
 host= comp= app= shot=
@@ -60,6 +62,8 @@ for _ in range(100):
                 s.settimeout(.5);s.connect(path);s.sendall(json.dumps({'version':1,'token':token.decode(),'action':{'kind':'snapshot'}}).encode()+b'\n')
                 state=json.loads(s.makefile('rb').readline())
             if state.get('ok') and len(state.get('windows',[])) == int(sys.argv[2]):
+                import pathlib
+                pathlib.Path(os.environ['TMPROOT'],'state.json').write_text(json.dumps(state))
                 print(f'PASS {sys.argv[2]} native GPUI viewer window(s) mapped in isolated nested compositor');sys.exit(0)
     except (OSError,ValueError,KeyError):pass
     time.sleep(.1)
@@ -90,7 +94,54 @@ print(f'Captured {width} × {height}')
 print('PASS explicit capture, preview maps, overwrite refused')
 PNG
 fi
-WAYLAND_DISPLAY=bd-dragon-1 BD_VIEWER_CAPTURE=private "$CAPTURE" "$SCREENSHOT"
+WAYLAND_DISPLAY=bd-dragon-1 "$CAPTURE" "$SCREENSHOT"
+if [[ "$FORMAT" != capture ]]; then
+python3 - <<'PYMENU'
+import json,os,pathlib,re,subprocess,time
+root=pathlib.Path(os.environ["TMPROOT"])
+assert root.name.startswith("bd-panel-layout-smoke.") and os.environ["BD_LAYOUT_SMOKE"]=="private"
+state=json.loads((root/"state.json").read_text())
+g=state["windows"][0]["geometry"]
+host=dict(os.environ,WAYLAND_DISPLAY="bd-host")
+nested=dict(os.environ,WAYLAND_DISPLAY="bd-dragon-1")
+def key(command,*args):
+    subprocess.run([os.environ["INPUT"],command,*map(str,args)],env=host,check=True,timeout=3)
+query=subprocess.Popen(["busctl","--address",os.environ["DBUS_SESSION_BUS_ADDRESS"],"call","org.kde.KWin","/KWin","org.kde.KWin","queryWindowInfo"],stdout=subprocess.PIPE)
+time.sleep(.3);key("click",720,450)
+info=query.communicate(timeout=3)[0].decode()
+assert '"caption" s "Baby Dragon nested compositor"' in info
+values={n:float(re.search(rf'"{n}" d (-?[0-9.]+)',info)[1]) for n in ("x","y","width","height")}
+offset=(values["x"],values["y"]+values["height"]-state["output_height"])
+def click(x,y):key("click",g["x"]+x+offset[0],g["y"]+y+offset[1])
+def shot(name):
+    time.sleep(.4)
+    subprocess.run([os.environ["CAPTURE"],str(root/(name+".png"))],env=nested,check=True,timeout=6)
+shot("before")
+click(g["width"]-129,21)
+shot("menu")
+click(700,500)
+shot("after")
+click(g["width"]-129,21)
+click(g["width"]-210,66)
+shot("path")
+key("escape")
+shot("closed")
+try:
+    from PIL import Image,ImageChops
+except ImportError:
+    print("Optional menu pixel assertions skipped")
+else:
+    crop=(g["x"]+g["width"]-350,g["y"]+43,g["x"]+g["width"]-110,g["y"]+250)
+    def menu(name):return Image.open(root/(name+".png")).convert("RGB").crop(crop)
+    assert ImageChops.difference(menu("before"),menu("menu")).getbbox(), "Menu must open"
+    assert not ImageChops.difference(menu("before"),menu("after")).getbbox(), "Menu must dismiss"
+    def content(name):return Image.open(root/(name+".png")).convert("RGB").crop((g["x"],g["y"]+43,g["x"]+g["width"],g["y"]+72))
+    assert ImageChops.difference(content("before"),content("path")).getbbox(), "Path field must open"
+    assert not ImageChops.difference(content("before"),content("closed")).getbbox(), "Escape must close path field"
+    print("PASS hamburger menu opens/dismisses; path field opens and cancels")
+PYMENU
+fi
+(cd "$TMPROOT/fixture" && sha256sum -c "$TMPROOT/fixture.sha")
 kill -0 "$comp";kill -0 "$app"
 INNER
-env -i PATH=/usr/bin:/bin USER=fixture HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" XDG_DATA_HOME="$tmp/data" LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=offscreen TMPROOT="$tmp" APP="$target/debug/bd-viewer" COMP="$comp_binary" CAPTURE="$target/debug/examples/viewer-capture" FORMAT="$format" SCREENSHOT="$root/target/visual-smoke-$format.png" timeout -k 2s 30s "$root/../baby-dragon/scripts/private-bus" bash "$tmp/check.sh" || { cat "$tmp"/{host,comp,app}.log;exit 1; }
+env -i PATH=/usr/bin:/bin USER=fixture HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" XDG_DATA_HOME="$tmp/data" LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=offscreen DBUS_SYSTEM_BUS_ADDRESS="unix:path=$tmp/no-system-bus" BD_APPEARANCE_CAPTURE=private BD_LAYOUT_SMOKE=private INPUT="$target/debug/examples/overview-input" TMPROOT="$tmp" APP="$target/debug/bd-viewer" COMP="$comp_binary" CAPTURE="$target/debug/examples/appearance-capture" FORMAT="$format" SCREENSHOT="$root/target/visual-smoke-$format.png" timeout -k 2s 45s "$root/../baby-dragon/scripts/private-bus" bash "$tmp/check.sh" || { cat "$tmp"/{host,comp,app}.log;exit 1; }

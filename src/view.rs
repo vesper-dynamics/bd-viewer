@@ -19,6 +19,8 @@ pub struct Viewer {
     status: String,
     geometry: Geometry,
     info: bool,
+    show_address: bool,
+    more_open: bool,
     focus: FocusHandle,
     address: Entity<TextField>,
     drag: Option<Point<Pixels>>,
@@ -40,6 +42,8 @@ impl Viewer {
             status: String::new(),
             geometry: Geometry::default(),
             info: false,
+            show_address: false,
+            more_open: false,
             focus,
             address,
             drag: None,
@@ -87,6 +91,7 @@ impl Viewer {
                         v.index = index;
                         v.set_result(loaded, cx);
                         v.sync_address(cx);
+                        v.show_address = false;
                         v.geometry = Geometry::default();
                     }
                     Err(e) => v.status = e,
@@ -103,6 +108,12 @@ impl Viewer {
                 let _ = field.set_text(path.to_owned(), cx);
             });
         }
+    }
+    fn show_path(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.more_open = false;
+        self.show_address = true;
+        w.focus(&self.address.read(cx).focus_handle(cx), cx);
+        cx.notify();
     }
     fn open_address(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let path = PathBuf::from(self.address.read(cx).text());
@@ -236,13 +247,23 @@ impl Viewer {
         let s = w.viewport_size();
         [
             (f32::from(s.width)
-                - if self.info && s.width >= px(760.) {
+                - if self.info && self.loaded.is_some() && s.width >= px(760.) {
                     261.
+                } else if self.info && self.loaded.is_some() {
+                    211.
                 } else {
                     0.
                 })
             .max(1.),
-            (f32::from(s.height) - 154.).max(1.),
+            (f32::from(s.height)
+                - bd_gui::HEADER_HEIGHT
+                - if self.show_address { 39. } else { 0. }
+                - if self.loaded.is_some() || !self.status.is_empty() {
+                    29.
+                } else {
+                    0.
+                })
+            .max(1.),
         ]
     }
     fn dims(&self) -> [f32; 2] {
@@ -269,12 +290,21 @@ impl Viewer {
     fn key(&mut self, event: &gpui::KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         let mods = &key.modifiers;
+        if key.key == "escape" && (self.show_address || self.more_open) {
+            self.more_open = false;
+            self.show_address = false;
+            w.focus(&self.focus, cx);
+            cx.notify();
+            w.prevent_default();
+            cx.stop_propagation();
+            return;
+        }
         if mods.control && key.key == "o" {
             self.picker(cx);
             return;
         }
         if mods.control && key.key == "l" {
-            w.focus(&self.address.read(cx).focus_handle(cx), cx);
+            self.show_path(w, cx);
             return;
         }
         if self.address.read(cx).focus_handle(cx).is_focused(w) {

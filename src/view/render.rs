@@ -4,7 +4,7 @@ use bd_gui::{
     ActionAvailability, ButtonVariant, Icon, Role, action_button, col, color, divider_h, divider_v,
     drag_spacer, icon_button, icon_view, keyboard_group, resize_grips, row, titlebar_shell,
 };
-use gpui::{Context, Div, MouseButton, Window, div, img, prelude::*, px};
+use gpui::{Context, Div, IntoElement, MouseButton, Window, div, img, prelude::*, px};
 fn available(ok: bool) -> ActionAvailability {
     if ok {
         ActionAvailability::Ready
@@ -13,166 +13,261 @@ fn available(ok: bool) -> ActionAvailability {
     }
 }
 impl Viewer {
-    fn chrome(&self, window: &Window) -> Div {
-        let client = matches!(
-            window.window_decorations(),
-            gpui::Decorations::Client { .. }
-        );
-        let controls = window.window_controls();
-        let maximized = window.is_maximized();
-        let brand = row()
-            .h_full()
-            .px_2()
-            .gap_2()
-            .child(icon_view(Icon::Preview, 18., Role::Accent))
-            .child(
-                div()
-                    .text_color(color(Role::Body))
-                    .child("Baby Dragon Viewer"),
-            )
-            .when(client, |d| {
-                d.on_mouse_down(gpui::MouseButton::Left, |event, window, _| {
-                    if event.click_count == 2 {
-                        window.zoom_window();
-                    } else {
-                        window.start_window_move();
-                    }
-                })
-                .on_mouse_down(gpui::MouseButton::Right, |event, window, _| {
-                    window.show_window_menu(event.position)
-                })
-            });
-        titlebar_shell()
-            .child(brand)
-            .child(drag_spacer(client))
-            .when(client, |d| {
-                d.when(controls.minimize, |d| {
-                    d.child(
-                        icon_button("win-min", Icon::Minimize, "Minimize", false)
-                            .on_click(|_, w, _| w.minimize_window()),
-                    )
-                })
-                .when(controls.maximize, |d| {
-                    d.child(
-                        icon_button(
-                            "win-max",
-                            if maximized {
-                                Icon::Restore
-                            } else {
-                                Icon::Maximize
-                            },
-                            if maximized { "Restore" } else { "Maximize" },
-                            false,
-                        )
-                        .on_click(|_, w, _| w.zoom_window()),
-                    )
-                })
-                .child(
-                    icon_button("win-close", Icon::Close, "Close window", false)
-                        .on_click(|_, w, _| w.remove_window()),
-                )
-            })
-    }
-    fn toolbar(&self, cx: &mut Context<Self>) -> Div {
+    fn chrome(&self, w: &Window, cx: &mut Context<Self>, title: String) -> Div {
+        let client = matches!(w.window_decorations(), gpui::Decorations::Client { .. });
         let ready = self.ready();
-        let l = self.loaded.as_ref();
-        let b = ButtonVariant::Secondary;
-        row()
-            .h(px(44.))
-            .px_2()
-            .gap_1()
-            .overflow_hidden()
-            .bg(color(Role::Panel))
+        let pdf = self.loaded.as_ref().filter(|l| l.format == "PDF");
+        let wide = w.viewport_size().width >= px(780.);
+        titlebar_shell()
+            .when(client && !w.is_maximized() && !w.is_fullscreen(), |d| {
+                d.rounded_t_xl()
+            })
+            .child(
+                row()
+                    .h_full()
+                    .px_1()
+                    .gap_1()
+                    .flex_none()
+                    .child(icon_view(Icon::Preview, 18., Role::Accent))
+                    .when(self.files.is_empty() && wide, |d| d.child("Viewer"))
+                    .when(client, |d| {
+                        d.on_mouse_down(MouseButton::Left, |e, w, _| {
+                            if e.click_count == 2 {
+                                w.zoom_window()
+                            } else {
+                                w.start_window_move()
+                            }
+                        })
+                        .on_mouse_down(MouseButton::Right, |e, w, _| w.show_window_menu(e.position))
+                    }),
+            )
             .child(action_button(
                 "open",
-                "Open…",
-                ButtonVariant::Primary,
+                "Open",
+                ButtonVariant::Ghost,
                 available(!self.busy),
                 cx.listener(|v, _, _, cx| v.picker(cx)),
             ))
-            .child(action_button(
-                "previous",
-                "←",
-                b,
-                available(!self.busy && self.index > 0),
-                cx.listener(|v, _, _, cx| v.browse(false, cx)),
-            ))
-            .child(action_button(
-                "next",
-                "→",
-                b,
-                available(!self.busy && self.index + 1 < self.files.len()),
-                cx.listener(|v, _, _, cx| v.browse(true, cx)),
-            ))
-            .child(action_button(
-                "minus",
-                "−",
-                b,
-                available(ready),
-                cx.listener(|v, _, w, cx| v.zoom(1. / 1.2, w, cx)),
-            ))
-            .child(action_button(
-                "plus",
-                "+",
-                b,
-                available(ready),
-                cx.listener(|v, _, w, cx| v.zoom(1.2, w, cx)),
-            ))
-            .child(action_button(
-                "fit",
-                "Fit",
-                b,
-                available(ready),
-                cx.listener(|v, _, _, cx| v.fit(cx)),
-            ))
-            .child(action_button(
-                "actual",
-                "1:1",
-                b,
-                available(ready),
-                cx.listener(|v, _, w, cx| v.actual(w, cx)),
-            ))
-            .child(action_button(
-                "rotate-left",
-                "↶",
-                b,
-                available(ready),
-                cx.listener(|v, _, _, cx| v.rotate(false, cx)),
-            ))
-            .child(action_button(
-                "rotate-right",
-                "↷",
-                b,
-                available(ready),
-                cx.listener(|v, _, _, cx| v.rotate(true, cx)),
-            ))
-            .when(l.is_some_and(|l| l.format == "PDF"), |d| {
-                d.child(action_button(
-                    "previous-page",
-                    "Pg ↑",
-                    b,
-                    available(ready && l.is_some_and(|l| l.page > 1)),
-                    cx.listener(|v, _, _, cx| v.page(false, cx)),
-                ))
+            .when(self.files.len() > 1, |d| {
+                d.child(
+                    action_button(
+                        "previous",
+                        "←",
+                        ButtonVariant::Ghost,
+                        available(!self.busy && self.index > 0),
+                        cx.listener(|v, _, _, cx| v.browse(false, cx)),
+                    )
+                    .aria_label("Previous file"),
+                )
+                .child(
+                    action_button(
+                        "next",
+                        "→",
+                        ButtonVariant::Ghost,
+                        available(!self.busy && self.index + 1 < self.files.len()),
+                        cx.listener(|v, _, _, cx| v.browse(true, cx)),
+                    )
+                    .aria_label("Next file"),
+                )
+            })
+            .when_some(pdf, |d, l| {
+                d.child(
+                    action_button(
+                        "previous-page",
+                        "‹",
+                        ButtonVariant::Ghost,
+                        available(ready && l.page > 1),
+                        cx.listener(|v, _, _, cx| v.page(false, cx)),
+                    )
+                    .aria_label("Previous page"),
+                )
+                .when(wide, |d| d.child(format!("{} / {}", l.page, l.pages)))
+                .child(
+                    action_button(
+                        "next-page",
+                        "›",
+                        ButtonVariant::Ghost,
+                        available(ready && l.page < l.pages),
+                        cx.listener(|v, _, _, cx| v.page(true, cx)),
+                    )
+                    .aria_label("Next page"),
+                )
+            })
+            .when(!self.files.is_empty() && wide, |d| {
+                d.child(
+                    div()
+                        .max_w(px(170.))
+                        .min_w(px(0.))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .child(title),
+                )
+            })
+            .child(drag_spacer(client))
+            .when(ready && wide, |d| {
+                d.child(
+                    action_button(
+                        "minus",
+                        "−",
+                        ButtonVariant::Ghost,
+                        available(ready),
+                        cx.listener(|v, _, w, cx| v.zoom(1. / 1.2, w, cx)),
+                    )
+                    .aria_label("Zoom out"),
+                )
+                .child(
+                    action_button(
+                        "plus",
+                        "+",
+                        ButtonVariant::Ghost,
+                        available(ready),
+                        cx.listener(|v, _, w, cx| v.zoom(1.2, w, cx)),
+                    )
+                    .aria_label("Zoom in"),
+                )
                 .child(action_button(
-                    "next-page",
-                    "Pg ↓",
-                    b,
-                    available(ready && l.is_some_and(|l| l.page < l.pages)),
-                    cx.listener(|v, _, _, cx| v.page(true, cx)),
+                    "fit",
+                    "Fit",
+                    ButtonVariant::Ghost,
+                    available(ready),
+                    cx.listener(|v, _, _, cx| v.fit(cx)),
                 ))
             })
-            .child(div().flex_1())
+            .child(
+                icon_button("more", Icon::Menu, "More actions", self.more_open).on_click(
+                    cx.listener(|v, _, _, cx| {
+                        v.more_open = !v.more_open;
+                        cx.notify();
+                    }),
+                ),
+            )
+            .child(bd_gui::header_window_buttons(w, |_, w, _| {
+                w.remove_window()
+            }))
+    }
+    fn more(&self, w: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let ready = self.ready();
+        let action = ButtonVariant::Ghost;
+        bd_gui::card()
+            .id("more-menu")
+            .absolute()
+            .right(bd_gui::header_menu_right(w))
+            .top(px(bd_gui::HEADER_HEIGHT + 1.))
+            .w(px(224.))
+            .max_h((w.viewport_size().height - px(92.)).max(px(100.)))
+            .overflow_y_scroll()
+            .occlude()
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .p_2()
+            .gap_1()
             .child(action_button(
-                "info",
-                "Info",
-                if self.info { ButtonVariant::Primary } else { b },
-                available(l.is_some()),
-                cx.listener(|v, _, _, cx| {
-                    v.info = !v.info;
-                    cx.notify()
-                }),
+                "path",
+                "Open path…",
+                action,
+                available(!self.busy),
+                cx.listener(|v, _, w, cx| v.show_path(w, cx)),
             ))
+            .when(ready, |d| {
+                d.child(action_button(
+                    "menu-zoom-out",
+                    "Zoom out",
+                    action,
+                    available(ready),
+                    cx.listener(|v, _, w, cx| {
+                        v.zoom(1. / 1.2, w, cx);
+                    }),
+                ))
+                .child(action_button(
+                    "menu-zoom-in",
+                    "Zoom in",
+                    action,
+                    available(ready),
+                    cx.listener(|v, _, w, cx| {
+                        v.zoom(1.2, w, cx);
+                    }),
+                ))
+                .child(action_button(
+                    "menu-fit",
+                    "Fit to window",
+                    action,
+                    available(ready),
+                    cx.listener(|v, _, _, cx| {
+                        v.more_open = false;
+                        v.fit(cx);
+                    }),
+                ))
+                .child(action_button(
+                    "actual",
+                    "Actual size (1:1)",
+                    action,
+                    available(ready),
+                    cx.listener(|v, _, w, cx| {
+                        v.more_open = false;
+                        v.actual(w, cx);
+                    }),
+                ))
+                .child(action_button(
+                    "rotate-left",
+                    "Rotate left",
+                    action,
+                    available(ready),
+                    cx.listener(|v, _, _, cx| {
+                        v.more_open = false;
+                        v.rotate(false, cx);
+                    }),
+                ))
+                .child(action_button(
+                    "rotate-right",
+                    "Rotate right",
+                    action,
+                    available(ready),
+                    cx.listener(|v, _, _, cx| {
+                        v.more_open = false;
+                        v.rotate(true, cx);
+                    }),
+                ))
+                .child(action_button(
+                    "info",
+                    if self.info {
+                        "Hide details"
+                    } else {
+                        "Show details"
+                    },
+                    action,
+                    available(ready),
+                    cx.listener(|v, _, _, cx| {
+                        v.more_open = false;
+                        v.info = !v.info;
+                        cx.notify();
+                    }),
+                ))
+            })
+    }
+    fn path_bar(&self, cx: &mut Context<Self>) -> Div {
+        row()
+            .h(px(38.))
+            .px_2()
+            .gap_1()
+            .bg(color(Role::Panel))
+            .child(div().flex_1().min_w(px(90.)).child(self.address.clone()))
+            .child(action_button(
+                "go",
+                "Open path",
+                ButtonVariant::Ghost,
+                available(!self.busy),
+                cx.listener(|v, _, w, cx| v.open_address(w, cx)),
+            ))
+            .child(
+                icon_button("cancel-path", Icon::Close, "Cancel", false).on_click(cx.listener(
+                    |v, _, w, cx| {
+                        v.show_address = false;
+                        w.focus(&v.focus, cx);
+                        cx.notify();
+                    },
+                )),
+            )
     }
     fn viewport(&self, w: &Window, cx: &mut Context<Self>) -> Div {
         let [x, y, width, height] = self.geometry.rect(self.dims(), self.area(w));
@@ -227,11 +322,6 @@ impl Viewer {
                         .gap_3()
                         .child(icon_view(Icon::Preview, 48., Role::Accent))
                         .child(div().text_size(px(18.)).child("Open an image or PDF"))
-                        .child(
-                            div()
-                                .text_color(color(Role::Muted))
-                                .child("PNG · JPEG · WebP · GIF · PDF"),
-                        )
                         .child(div().text_color(color(Role::Muted)).child(
                             if self.status.is_empty() {
                                 "Choose Open or press Ctrl+O".into()
@@ -247,7 +337,12 @@ impl Viewer {
             return div();
         };
         let mut panel = col()
-            .w(px(260.))
+            .w(px(if w.viewport_size().width >= px(760.) {
+                260.
+            } else {
+                210.
+            }))
+            .flex_none()
             .h_full()
             .p_3()
             .gap_3()
@@ -307,7 +402,7 @@ impl Viewer {
 }
 impl gpui::Render for Viewer {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let has_info = self.info && w.viewport_size().width >= px(760.);
+        let has_info = self.info && self.loaded.is_some();
         let title = self
             .files
             .get(self.index)
@@ -325,7 +420,7 @@ impl gpui::Render for Viewer {
                     l.width,
                     l.height,
                     100. * self.geometry.scale(self.dims(), self.area(w)),
-                    if l.format == "PDF" {
+                    if l.format == "PDF" && w.viewport_size().width < px(780.) {
                         format!("  ·  Page {} / {}", l.page, l.pages)
                     } else {
                         String::new()
@@ -334,6 +429,12 @@ impl gpui::Render for Viewer {
             })
             .unwrap_or_default();
         keyboard_group(div().relative())
+            .when(
+                matches!(w.window_decorations(), gpui::Decorations::Client { .. })
+                    && !w.is_maximized()
+                    && !w.is_fullscreen(),
+                |d| d.rounded_xl().overflow_hidden(),
+            )
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .size_full()
@@ -341,24 +442,30 @@ impl gpui::Render for Viewer {
             .flex_col()
             .bg(bd_gui::canvas_bg())
             .text_color(color(Role::Body))
-            .child(self.chrome(w))
-            .child(self.toolbar(cx))
-            .child(
-                row()
-                    .h(px(38.))
-                    .px_2()
-                    .gap_2()
-                    .bg(color(Role::Panel))
-                    .child(div().flex_1().min_w(px(90.)).child(self.address.clone()))
-                    .child(action_button(
-                        "go",
-                        "Open path",
-                        ButtonVariant::Secondary,
-                        available(!self.busy),
-                        cx.listener(|v, _, w, cx| v.open_address(w, cx)),
-                    )),
-            )
-            .child(divider_h())
+            .child(self.chrome(w, cx, title.clone()))
+            .when(self.more_open, |d| {
+                d.child(gpui::deferred(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .top(px(bd_gui::HEADER_HEIGHT + 1.))
+                        .bottom_0()
+                        .occlude()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|v, _, w, cx| {
+                                v.more_open = false;
+                                w.focus(&v.focus, cx);
+                                cx.notify();
+                            }),
+                        ),
+                ))
+                .child(gpui::deferred(self.more(w, cx)).with_priority(1))
+            })
+            .when(self.show_address, |d| {
+                d.child(self.path_bar(cx)).child(divider_h())
+            })
             .child(
                 div()
                     .flex_1()
@@ -367,18 +474,21 @@ impl gpui::Render for Viewer {
                     .child(self.viewport(w, cx))
                     .when(has_info, |d| d.child(divider_v()).child(self.info_panel(w))),
             )
-            .child(divider_h())
-            .child(
-                row()
-                    .h(px(28.))
-                    .px_2()
-                    .gap_2()
-                    .text_size(px(12.))
-                    .text_color(color(Role::Muted))
-                    .child(div().flex_1().overflow_hidden().child(title))
-                    .child(div().flex_1().overflow_hidden().child(self.status.clone()))
-                    .child(summary),
-            )
+            .when(self.loaded.is_some() || !self.status.is_empty(), |d| {
+                d.child(divider_h()).child(
+                    row()
+                        .h(px(28.))
+                        .px_2()
+                        .gap_2()
+                        .text_size(px(12.))
+                        .text_color(color(Role::Muted))
+                        .child(div().flex_1().overflow_hidden().child(self.status.clone()))
+                        .when(w.viewport_size().width < px(780.), |d| {
+                            d.child(div().flex_1().overflow_hidden().child(title))
+                        })
+                        .child(summary),
+                )
+            })
             .children(resize_grips(w))
     }
 }
