@@ -55,6 +55,6 @@ fail with a message rather than an unbounded decode.
 
 ## Verify
 
-Run `./scripts/check` for synthetic tests and headless rendering. The optional private `./scripts/visual-smoke` captures a generated image fixture; `BD_VIEWER_SMOKE_FORMAT=wallpaper ./scripts/visual-smoke` reproduces the screenshot fixture using Baby Dragon's checked-in public wallpaper from the sibling bd-desktop repository. No host display or personal images are used.
+Run `./scripts/check` for synthetic tests and headless rendering. `./scripts/visual-smoke` opens a generated image, a PDF and the public wallpaper in a private session and takes a screenshot there.
 
 [Architecture](docs/architecture.md) · [Handoff](HANDOFF.md) · [Roadmap](ROADMAP.md) · [Repository mark](assets/repo-mark.svg)
