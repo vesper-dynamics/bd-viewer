@@ -1,7 +1,12 @@
-# Work on bd-viewer
+# Working on bd-viewer
 
-Read [architecture](docs/architecture.md), [HANDOFF.md](HANDOFF.md). Keep modules
-focused and decoding bounded; never change a source document implicitly.
-No unsafe, no real private documents in fixtures, no host desktop mutation.
-Run ./scripts/check and optional isolated ./scripts/visual-smoke. Review
-staged changes; commit with Agent and Requested-by trailers.
+View images and PDFs.
+
+Follow the [shared rules](../baby-dragon/AGENTS.md). [HANDOFF.md](HANDOFF.md) says what is true now.
+
+**Start in** [docs/architecture.md](docs/architecture.md).
+
+**Rules here**
+
+- Keep decoding bounded. Never change a source document implicitly.
+- No unsafe code.
