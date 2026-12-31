@@ -23,6 +23,14 @@ impl Viewer {
                 d.rounded_t_xl()
             })
             .child(
+                icon_button("more", Icon::Menu, "More actions", self.more_open).on_click(
+                    cx.listener(|v, _, _, cx| {
+                        v.more_open = !v.more_open;
+                        cx.notify();
+                    }),
+                ),
+            )
+            .child(
                 row()
                     .h_full()
                     .px_1()
@@ -93,17 +101,6 @@ impl Viewer {
                     .aria_label("Next page"),
                 )
             })
-            .when(!self.files.is_empty() && wide, |d| {
-                d.child(
-                    div()
-                        .max_w(px(170.))
-                        .min_w(px(0.))
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .child(title),
-                )
-            })
-            .child(drag_spacer(client))
             .when(ready && wide, |d| {
                 d.child(
                     action_button(
@@ -133,14 +130,17 @@ impl Viewer {
                     cx.listener(|v, _, _, cx| v.fit(cx)),
                 ))
             })
-            .child(
-                icon_button("more", Icon::Menu, "More actions", self.more_open).on_click(
-                    cx.listener(|v, _, _, cx| {
-                        v.more_open = !v.more_open;
-                        cx.notify();
-                    }),
-                ),
-            )
+            .when(!self.files.is_empty() && wide, |d| {
+                d.child(
+                    div()
+                        .max_w(px(170.))
+                        .min_w(px(0.))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .child(title),
+                )
+            })
+            .child(drag_spacer(client))
             .child(bd_gui::header_window_buttons(w, |_, w, _| {
                 w.remove_window()
             }))
@@ -151,7 +151,7 @@ impl Viewer {
         bd_gui::card()
             .id("more-menu")
             .absolute()
-            .right(bd_gui::header_menu_right(w))
+            .left(bd_gui::header_menu_left(0))
             .top(px(bd_gui::HEADER_HEIGHT + 1.))
             .w(px(224.))
             .max_h((w.viewport_size().height - px(92.)).max(px(100.)))

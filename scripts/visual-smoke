@@ -9,7 +9,7 @@ case "$format" in png|pdf|capture|wallpaper) ;; *) echo "Use BD_VIEWER_SMOKE_FOR
 if [[ "${1:-}" != --isolated ]]; then
     cargo build --locked --bin bd-viewer --example viewer-capture
     (cd ../bd-compositor && cargo build --locked)
-    (cd ../bd-desktop && cargo build --locked --example overview-input --example appearance-capture)
+    (cd ../bd-desktop && CARGO_TARGET_DIR="$target" cargo build --locked --example overview-input --example appearance-capture)
     comp="$root/../bd-compositor/target/debug/bd-compositor"
     if [[ -n "${CARGO_TARGET_DIR:-}" ]]; then comp="$target/debug/bd-compositor"; fi
     mkdir -p "$root/target"
@@ -117,12 +117,12 @@ def shot(name):
     time.sleep(.4)
     subprocess.run([os.environ["CAPTURE"],str(root/(name+".png"))],env=nested,check=True,timeout=6)
 shot("before")
-click(g["width"]-129,21)
+click(24,21)
 shot("menu")
 click(700,500)
 shot("after")
-click(g["width"]-129,21)
-click(g["width"]-210,66)
+click(24,21)
+click(138,66)
 shot("path")
 key("escape")
 shot("closed")
@@ -131,7 +131,7 @@ try:
 except ImportError:
     print("Optional menu pixel assertions skipped")
 else:
-    crop=(g["x"]+g["width"]-350,g["y"]+43,g["x"]+g["width"]-110,g["y"]+250)
+    crop=(g["x"]+9,g["y"]+43,g["x"]+231,g["y"]+250)
     def menu(name):return Image.open(root/(name+".png")).convert("RGB").crop(crop)
     assert ImageChops.difference(menu("before"),menu("menu")).getbbox(), "Menu must open"
     assert not ImageChops.difference(menu("before"),menu("after")).getbbox(), "Menu must dismiss"
@@ -144,4 +144,4 @@ fi
 (cd "$TMPROOT/fixture" && sha256sum -c "$TMPROOT/fixture.sha")
 kill -0 "$comp";kill -0 "$app"
 INNER
-env -i PATH=/usr/bin:/bin USER=fixture HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" XDG_DATA_HOME="$tmp/data" LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=offscreen DBUS_SYSTEM_BUS_ADDRESS="unix:path=$tmp/no-system-bus" BD_APPEARANCE_CAPTURE=private BD_LAYOUT_SMOKE=private INPUT="$target/debug/examples/overview-input" TMPROOT="$tmp" APP="$target/debug/bd-viewer" COMP="$comp_binary" CAPTURE="$target/debug/examples/appearance-capture" FORMAT="$format" SCREENSHOT="$root/target/visual-smoke-$format.png" timeout -k 2s 45s "$root/../baby-dragon/scripts/private-bus" bash "$tmp/check.sh" || { cat "$tmp"/{host,comp,app}.log;exit 1; }
+env -i PATH=/usr/bin:/bin USER=fixture HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" XDG_DATA_HOME="$tmp/data" LIBGL_ALWAYS_SOFTWARE=1 VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json QT_QPA_PLATFORM=offscreen DBUS_SYSTEM_BUS_ADDRESS="unix:path=$tmp/no-system-bus" BD_APPEARANCE_CAPTURE=private BD_LAYOUT_SMOKE=private INPUT="$target/debug/examples/overview-input" TMPROOT="$tmp" APP="$target/debug/bd-viewer" COMP="$comp_binary" CAPTURE="$target/debug/examples/appearance-capture" FORMAT="$format" SCREENSHOT="$root/target/visual-smoke-$format.png" timeout -k 2s 45s "$root/../baby-dragon/scripts/private-bus" bash "$tmp/check.sh" || { cat "$tmp"/{host,comp,app}.log;exit 1; }
