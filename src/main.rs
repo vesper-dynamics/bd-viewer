@@ -48,51 +48,47 @@ fn main() {
         eprintln!("--headless-check requires a synthetic file/folder");
         std::process::exit(2)
     }
-    let app = if headless {
-        bd_gui::headless_application()
-    } else {
-        bd_gui::application()
-    };
     let passed = std::rc::Rc::new(std::cell::Cell::new(false));
     let result = passed.clone();
-    app.run(move |cx: &mut App| {
-        cx.on_window_closed(|cx, _| cx.quit()).detach();
-        bd_gui::start_theme_sync(cx);
-        let Ok(opened) = bd_gui::open_standard_window(
-            cx,
-            "org.babydragon.viewer",
-            "Baby Dragon Viewer",
-            true,
-            move |window, cx| view::Viewer::new(path, window, cx),
-        ) else {
-            cx.quit();
-            return;
-        };
-        cx.spawn(async move |cx| match opened.await {
-            Ok(window) => {
-                cx.update(|cx| cx.activate(true));
-                if headless {
-                    for _ in 0..320 {
-                        cx.background_executor()
-                            .timer(std::time::Duration::from_millis(50))
-                            .await;
-                        let ready = cx
-                            .update(|app| window.update(app, |v, _, _| v.ready()).unwrap_or(false));
-                        if ready {
-                            result.set(true);
-                            break;
+    bd_gui::runtime::RuntimeApp::new()
+        .headless(headless)
+        .run(move |cx: &mut App| {
+            let Ok(opened) = bd_gui::open_standard_window(
+                cx,
+                "org.babydragon.viewer",
+                "Baby Dragon Viewer",
+                true,
+                move |window, cx| view::Viewer::new(path, window, cx),
+            ) else {
+                cx.quit();
+                return;
+            };
+            cx.spawn(async move |cx| match opened.await {
+                Ok(window) => {
+                    cx.update(|cx| cx.activate(true));
+                    if headless {
+                        for _ in 0..320 {
+                            cx.background_executor()
+                                .timer(std::time::Duration::from_millis(50))
+                                .await;
+                            let ready = cx.update(|app| {
+                                window.update(app, |v, _, _| v.ready()).unwrap_or(false)
+                            });
+                            if ready {
+                                result.set(true);
+                                break;
+                            }
                         }
+                        cx.update(|cx| cx.quit());
                     }
+                }
+                Err(e) => {
+                    eprintln!("Cannot open Viewer: {e}");
                     cx.update(|cx| cx.quit());
                 }
-            }
-            Err(e) => {
-                eprintln!("Cannot open Viewer: {e}");
-                cx.update(|cx| cx.quit());
-            }
-        })
-        .detach();
-    });
+            })
+            .detach();
+        });
     if headless && !passed.get() {
         eprintln!("Viewer smoke did not decode fixture");
         std::process::exit(1)
