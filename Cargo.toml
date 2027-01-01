@@ -1,6 +1,6 @@
 [package]
 name = "bd-viewer"
-version = "0.5.0-dev"
+version = "0.5.1"
 edition = "2024"
 license = "MIT"
 publish = false

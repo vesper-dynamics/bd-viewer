@@ -10,6 +10,7 @@ from PIL import Image, ImageChops
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "bd-testkit"))
 from bd_testkit import run, wait
 
+
 def test(kit):
     subprocess.run([sys.executable, kit.root / "scripts/fixture", kit.files], check=True)
     # Fixed public art only, never a wallpaper from this computer.
@@ -23,18 +24,20 @@ def test(kit):
         window.click(700, 500)
         desktop.move(window.x + 700, window.y + 520)
         stem = name.replace(".", "-")
-        menu = lambda step: window.image(f"{stem}-{step}", (9, 43, 231, 250))
-        path = lambda step: window.image(f"{stem}-{step}", (0, 43, window.width, 72))
+        menu = lambda step: window.image(f"{stem}-{step}", (40, 4, 260, 160))
+        path = lambda step: window.image(f"{stem}-{step}", (0, 44, window.width, 118))
         menu_before, path_before = menu("view"), path("view")
         window.click(24, 21)
-        assert differs(menu_before, menu("menu")), "the menu must open"
+        window.click(62, 21)
+        assert differs(menu_before, menu("menu")), "the File menu dropdown must open"
         window.click(700, 500)
-        assert not differs(menu_before, menu("menu-closed")), "the menu must close"
+        assert not differs(menu_before, menu("menu-closed")), "outside click must close the menu"
         window.click(24, 21)
-        window.click(138, 66)
-        assert differs(path_before, path("path")), "the path field must open"
+        window.click(62, 21)
+        window.click(120, 100)
+        assert differs(path_before, path("path")), "the path overlay must open"
         desktop.key("escape")
-        assert not differs(path_before, path("path-closed")), "Escape must close the path field"
+        assert not differs(path_before, path("path-closed")), "Escape must close the path overlay"
         if name != "synthetic.png":
             app.terminate()
             desktop.windows(0)

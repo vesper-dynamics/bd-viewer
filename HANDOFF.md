@@ -1,13 +1,13 @@
 # bd-viewer · handoff
 
-Updated 2026-12-31.
+Updated 2027-01-01.
 
 ## True now
 
-- Views images, animated GIFs and PDFs with zoom, rotation and folder stepping.
-- `--capture` takes an explicit screenshot inside a Baby Dragon session and never
-  overwrites a file.
+- Views images, animated GIFs and PDFs on a full-bleed Dragon surface with receding unified header (`header_menu_region`), floating bottom control island, and non-resizing path/details overlays.
+- `--capture` takes an explicit screenshot inside a Baby Dragon session and never overwrites a file.
 - Linked files and folders are refused.
+- Independent version `0.5.1`.
 
 ## Broken or untested
 

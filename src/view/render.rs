@@ -1,10 +1,13 @@
-//! Shared window chrome and one retained GPU image; transforms do not re-read files.
+//! Content-first viewer surface with Dragon palette, receding header menu, and floating islands.
 use super::Viewer;
 use bd_gui::{
-    ActionAvailability, ButtonVariant, Icon, Role, action_button, col, color, divider_h, divider_v,
-    drag_spacer, icon_button, icon_view, keyboard_group, resize_grips, row, titlebar_shell,
+    ActionAvailability, ButtonVariant, HEADER_HEIGHT, HeaderMenuIntent, Icon, Role, Shape,
+    TypeScale, action_button, card, col, color, divider_h, divider_v, header_identity,
+    header_menu_dropdown, header_menu_left, header_menu_region, header_window_buttons, icon_button,
+    icon_view, keyboard_group, media_controls::media_island, resize_grips, row, titlebar_shell,
 };
 use gpui::{Context, Div, IntoElement, MouseButton, Window, div, img, prelude::*, px};
+
 fn available(ok: bool) -> ActionAvailability {
     if ok {
         ActionAvailability::Ready
@@ -12,52 +15,246 @@ fn available(ok: bool) -> ActionAvailability {
         ActionAvailability::Disabled
     }
 }
+
 impl Viewer {
-    fn chrome(&self, w: &Window, cx: &mut Context<Self>, title: String) -> Div {
+    fn header(
+        &self,
+        w: &Window,
+        cx: &mut Context<Self>,
+        title: String,
+        opacity: f32,
+    ) -> impl IntoElement {
         let client = matches!(w.window_decorations(), gpui::Decorations::Client { .. });
-        let ready = self.ready();
-        let pdf = self.loaded.as_ref().filter(|l| l.format == "PDF");
-        let wide = w.viewport_size().width >= px(780.);
-        titlebar_shell()
-            .when(client && !w.is_maximized() && !w.is_fullscreen(), |d| {
-                d.rounded_t_xl()
-            })
-            .child(
-                icon_button("more", Icon::Menu, "More actions", self.more_open).on_click(
-                    cx.listener(|v, _, _, cx| {
-                        v.more_open = !v.more_open;
-                        cx.notify();
-                    }),
-                ),
-            )
-            .child(
-                row()
-                    .h_full()
-                    .px_1()
-                    .gap_1()
-                    .flex_none()
-                    .child(icon_view(Icon::Preview, 18., Role::Accent))
-                    .when(self.files.is_empty() && wide, |d| d.child("Viewer"))
-                    .when(client, |d| {
-                        d.on_mouse_down(MouseButton::Left, |e, w, _| {
-                            if e.click_count == 2 {
-                                w.zoom_window()
-                            } else {
-                                w.start_window_move()
-                            }
-                        })
-                        .on_mouse_down(MouseButton::Right, |e, w, _| w.show_window_menu(e.position))
-                    }),
-            )
+        let slot_width = px(if w.viewport_size().width >= px(640.) {
+            124.
+        } else {
+            96.
+        });
+        let collapsed = row()
+            .h_full()
+            .gap_1()
+            .items_center()
+            .child(icon_view(Icon::Preview, 18., Role::Accent))
             .child(action_button(
                 "open",
                 "Open",
                 ButtonVariant::Ghost,
                 available(!self.busy),
                 cx.listener(|v, _, _, cx| v.picker(cx)),
-            ))
-            .when(self.files.len() > 1, |d| {
-                d.child(
+            ));
+
+        let menu_region = header_menu_region(
+            "viewer-menu",
+            slot_width,
+            &self.menu,
+            &["File", "View"],
+            collapsed,
+            cx.listener(|v, intent: &HeaderMenuIntent, w, cx| v.apply_menu(*intent, w, cx)),
+        );
+
+        let identity = if self.loaded.is_none() {
+            "Viewer".to_string()
+        } else if let Some(l) = self.loaded.as_ref().filter(|l| l.pages > 1) {
+            format!("{title}  ·  Page {} / {}", l.page, l.pages)
+        } else if self.files.len() > 1 {
+            format!("{title}  ·  {} / {}", self.index + 1, self.files.len())
+        } else {
+            title
+        };
+
+        div()
+            .id("viewer-header")
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .opacity(opacity)
+            .occlude()
+            .on_hover(cx.listener(|v, over, _, cx| v.set_controls_hovered(*over, cx)))
+            .child(
+                titlebar_shell()
+                    .when(client && !w.is_maximized() && !w.is_fullscreen(), |d| {
+                        d.rounded_t_xl()
+                    })
+                    .child(menu_region)
+                    .child(header_identity(identity, client))
+                    .child(header_window_buttons(w, |_, w, _| w.remove_window())),
+            )
+    }
+
+    fn menu_dropdown(&self, group: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        let ready = self.ready();
+        let action = ButtonVariant::Ghost;
+        let left = match group {
+            0 => header_menu_left(1),
+            _ => header_menu_left(1) + px(48.),
+        };
+        let mut dropdown = header_menu_dropdown()
+            .id("viewer-menu-dropdown")
+            .absolute()
+            .left(left)
+            .top(px(HEADER_HEIGHT + 4.))
+            .occlude()
+            .on_hover(cx.listener(|v, over, _, cx| v.set_controls_hovered(*over, cx)));
+
+        match group {
+            0 => {
+                dropdown = dropdown
+                    .child(action_button(
+                        "menu-open",
+                        "Open…",
+                        action,
+                        available(!self.busy),
+                        cx.listener(|v, _, _, cx| v.picker(cx)),
+                    ))
+                    .child(action_button(
+                        "menu-path",
+                        "Open path…",
+                        action,
+                        available(!self.busy),
+                        cx.listener(|v, _, w, cx| v.show_path(w, cx)),
+                    ));
+            }
+            _ => {
+                dropdown = dropdown
+                    .child(action_button(
+                        "menu-zoom-in",
+                        "Zoom in",
+                        action,
+                        available(ready),
+                        cx.listener(|v, _, w, cx| {
+                            v.apply_menu(HeaderMenuIntent::Dismiss, w, cx);
+                            v.zoom(1.2, w, cx);
+                        }),
+                    ))
+                    .child(action_button(
+                        "menu-zoom-out",
+                        "Zoom out",
+                        action,
+                        available(ready),
+                        cx.listener(|v, _, w, cx| {
+                            v.apply_menu(HeaderMenuIntent::Dismiss, w, cx);
+                            v.zoom(1. / 1.2, w, cx);
+                        }),
+                    ))
+                    .child(action_button(
+                        "menu-fit",
+                        "Fit to window",
+                        action,
+                        available(ready),
+                        cx.listener(|v, _, w, cx| {
+                            v.apply_menu(HeaderMenuIntent::Dismiss, w, cx);
+                            v.fit(cx);
+                        }),
+                    ))
+                    .child(action_button(
+                        "menu-actual",
+                        "Actual size (1:1)",
+                        action,
+                        available(ready),
+                        cx.listener(|v, _, w, cx| {
+                            v.apply_menu(HeaderMenuIntent::Dismiss, w, cx);
+                            v.actual(w, cx);
+                        }),
+                    ))
+                    .child(divider_h())
+                    .child(action_button(
+                        "menu-rotate-left",
+                        "Rotate left",
+                        action,
+                        available(ready),
+                        cx.listener(|v, _, w, cx| {
+                            v.apply_menu(HeaderMenuIntent::Dismiss, w, cx);
+                            v.rotate(false, cx);
+                        }),
+                    ))
+                    .child(action_button(
+                        "menu-rotate-right",
+                        "Rotate right",
+                        action,
+                        available(ready),
+                        cx.listener(|v, _, w, cx| {
+                            v.apply_menu(HeaderMenuIntent::Dismiss, w, cx);
+                            v.rotate(true, cx);
+                        }),
+                    ))
+                    .child(divider_h())
+                    .child(action_button(
+                        "menu-info",
+                        if self.info {
+                            "Hide details"
+                        } else {
+                            "Show details"
+                        },
+                        action,
+                        available(ready),
+                        cx.listener(|v, _, w, cx| {
+                            v.apply_menu(HeaderMenuIntent::Dismiss, w, cx);
+                            v.toggle_info(w, cx);
+                        }),
+                    ));
+            }
+        }
+        dropdown
+    }
+
+    fn path_overlay(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("path-overlay")
+            .absolute()
+            .top(px(HEADER_HEIGHT + 12.))
+            .left_0()
+            .right_0()
+            .flex()
+            .justify_center()
+            .px_4()
+            .child(
+                card()
+                    .id("path-overlay-card")
+                    .w_full()
+                    .max_w(px(540.))
+                    .px_2()
+                    .py_1()
+                    .rounded(Shape::lg())
+                    .shadow_lg()
+                    .occlude()
+                    .on_hover(cx.listener(|v, over, _, cx| v.set_controls_hovered(*over, cx)))
+                    .child(
+                        row()
+                            .w_full()
+                            .gap_1()
+                            .items_center()
+                            .child(div().flex_1().min_w(px(120.)).child(self.address.clone()))
+                            .child(
+                                icon_button("cancel-path", Icon::Close, "Close", false).on_click(
+                                    cx.listener(|v, _, w, cx| {
+                                        v.show_address = false;
+                                        w.focus(&v.focus, cx);
+                                        v.interact(cx);
+                                    }),
+                                ),
+                            ),
+                    ),
+            )
+    }
+
+    fn controls_island(&self, w: &Window, cx: &mut Context<Self>, opacity: f32) -> Div {
+        let Some(loaded) = self.loaded.as_ref() else {
+            return div();
+        };
+        let ready = self.ready();
+        let scale_pct = (100. * self.geometry.scale(self.dims(), self.area(w))).round() as i32;
+        let has_siblings = self.files.len() > 1;
+        let has_pages = loaded.pages > 1;
+
+        let mut island = media_island()
+            .id("viewer-controls-island")
+            .shadow_lg()
+            .on_hover(cx.listener(|v, over, _, cx| v.set_controls_hovered(*over, cx)));
+
+        if has_siblings {
+            island = island
+                .child(
                     action_button(
                         "previous",
                         "←",
@@ -66,6 +263,13 @@ impl Viewer {
                         cx.listener(|v, _, _, cx| v.browse(false, cx)),
                     )
                     .aria_label("Previous file"),
+                )
+                .child(
+                    div()
+                        .px_1()
+                        .text_size(TypeScale::sm())
+                        .text_color(color(Role::Muted))
+                        .child(format!("{} / {}", self.index + 1, self.files.len())),
                 )
                 .child(
                     action_button(
@@ -77,205 +281,130 @@ impl Viewer {
                     )
                     .aria_label("Next file"),
                 )
-            })
-            .when_some(pdf, |d, l| {
-                d.child(
+                .child(div().h(px(18.)).child(divider_v()));
+        }
+
+        if has_pages {
+            island = island
+                .child(
                     action_button(
                         "previous-page",
                         "‹",
                         ButtonVariant::Ghost,
-                        available(ready && l.page > 1),
+                        available(ready && loaded.page > 1),
                         cx.listener(|v, _, _, cx| v.page(false, cx)),
                     )
                     .aria_label("Previous page"),
                 )
-                .when(wide, |d| d.child(format!("{} / {}", l.page, l.pages)))
+                .child(
+                    div()
+                        .px_1()
+                        .text_size(TypeScale::sm())
+                        .text_color(color(Role::Muted))
+                        .child(format!("{} / {}", loaded.page, loaded.pages)),
+                )
                 .child(
                     action_button(
                         "next-page",
                         "›",
                         ButtonVariant::Ghost,
-                        available(ready && l.page < l.pages),
+                        available(ready && loaded.page < loaded.pages),
                         cx.listener(|v, _, _, cx| v.page(true, cx)),
                     )
                     .aria_label("Next page"),
                 )
-            })
-            .when(ready && wide, |d| {
-                d.child(
-                    action_button(
-                        "minus",
-                        "−",
-                        ButtonVariant::Ghost,
-                        available(ready),
-                        cx.listener(|v, _, w, cx| v.zoom(1. / 1.2, w, cx)),
-                    )
-                    .aria_label("Zoom out"),
-                )
-                .child(
-                    action_button(
-                        "plus",
-                        "+",
-                        ButtonVariant::Ghost,
-                        available(ready),
-                        cx.listener(|v, _, w, cx| v.zoom(1.2, w, cx)),
-                    )
-                    .aria_label("Zoom in"),
-                )
-                .child(action_button(
-                    "fit",
-                    "Fit",
-                    ButtonVariant::Ghost,
-                    available(ready),
-                    cx.listener(|v, _, _, cx| v.fit(cx)),
-                ))
-            })
-            .when(!self.files.is_empty() && wide, |d| {
-                d.child(
-                    div()
-                        .max_w(px(170.))
-                        .min_w(px(0.))
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .child(title),
-                )
-            })
-            .child(drag_spacer(client))
-            .child(bd_gui::header_window_buttons(w, |_, w, _| {
-                w.remove_window()
-            }))
-    }
-    fn more(&self, w: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let ready = self.ready();
-        let action = ButtonVariant::Ghost;
-        bd_gui::card()
-            .id("more-menu")
-            .absolute()
-            .left(bd_gui::header_menu_left(0))
-            .top(px(bd_gui::HEADER_HEIGHT + 1.))
-            .w(px(224.))
-            .max_h((w.viewport_size().height - px(92.)).max(px(100.)))
-            .overflow_y_scroll()
-            .occlude()
-            .shadow_lg()
-            .flex()
-            .flex_col()
-            .p_2()
-            .gap_1()
-            .child(action_button(
-                "path",
-                "Open path…",
-                action,
-                available(!self.busy),
-                cx.listener(|v, _, w, cx| v.show_path(w, cx)),
-            ))
-            .when(ready, |d| {
-                d.child(action_button(
-                    "menu-zoom-out",
-                    "Zoom out",
-                    action,
-                    available(ready),
-                    cx.listener(|v, _, w, cx| {
-                        v.zoom(1. / 1.2, w, cx);
-                    }),
-                ))
-                .child(action_button(
-                    "menu-zoom-in",
-                    "Zoom in",
-                    action,
-                    available(ready),
-                    cx.listener(|v, _, w, cx| {
-                        v.zoom(1.2, w, cx);
-                    }),
-                ))
-                .child(action_button(
-                    "menu-fit",
-                    "Fit to window",
-                    action,
-                    available(ready),
-                    cx.listener(|v, _, _, cx| {
-                        v.more_open = false;
-                        v.fit(cx);
-                    }),
-                ))
-                .child(action_button(
-                    "actual",
-                    "Actual size (1:1)",
-                    action,
-                    available(ready),
-                    cx.listener(|v, _, w, cx| {
-                        v.more_open = false;
-                        v.actual(w, cx);
-                    }),
-                ))
-                .child(action_button(
-                    "rotate-left",
-                    "Rotate left",
-                    action,
-                    available(ready),
-                    cx.listener(|v, _, _, cx| {
-                        v.more_open = false;
-                        v.rotate(false, cx);
-                    }),
-                ))
-                .child(action_button(
-                    "rotate-right",
-                    "Rotate right",
-                    action,
-                    available(ready),
-                    cx.listener(|v, _, _, cx| {
-                        v.more_open = false;
-                        v.rotate(true, cx);
-                    }),
-                ))
-                .child(action_button(
-                    "info",
-                    if self.info {
-                        "Hide details"
-                    } else {
-                        "Show details"
-                    },
-                    action,
-                    available(ready),
-                    cx.listener(|v, _, _, cx| {
-                        v.more_open = false;
-                        v.info = !v.info;
-                        cx.notify();
-                    }),
-                ))
-            })
-    }
-    fn path_bar(&self, cx: &mut Context<Self>) -> Div {
-        row()
-            .h(px(38.))
-            .px_2()
-            .gap_1()
-            .bg(color(Role::Panel))
-            .child(div().flex_1().min_w(px(90.)).child(self.address.clone()))
-            .child(action_button(
-                "go",
-                "Open path",
-                ButtonVariant::Ghost,
-                available(!self.busy),
-                cx.listener(|v, _, w, cx| v.open_address(w, cx)),
-            ))
+                .child(div().h(px(18.)).child(divider_v()));
+        }
+
+        island = island
             .child(
-                icon_button("cancel-path", Icon::Close, "Cancel", false).on_click(cx.listener(
+                icon_button("zoom-out", Icon::Minus, "Zoom out", false).on_click(cx.listener(
                     |v, _, w, cx| {
-                        v.show_address = false;
-                        w.focus(&v.focus, cx);
-                        cx.notify();
+                        v.zoom(1. / 1.2, w, cx);
                     },
                 )),
             )
+            .child(
+                action_button(
+                    "scale-toggle",
+                    format!("{scale_pct}%"),
+                    ButtonVariant::Ghost,
+                    available(ready),
+                    cx.listener(|v, _, w, cx| v.toggle_fit_or_actual(w, cx)),
+                )
+                .aria_label("Toggle fit or actual size"),
+            )
+            .child(
+                icon_button("zoom-in", Icon::Plus, "Zoom in", false).on_click(cx.listener(
+                    |v, _, w, cx| {
+                        v.zoom(1.2, w, cx);
+                    },
+                )),
+            )
+            .child(div().h(px(18.)).child(divider_v()))
+            .child(
+                icon_button("rotate", Icon::Refresh, "Rotate right", false).on_click(cx.listener(
+                    |v, _, _, cx| {
+                        v.rotate(true, cx);
+                    },
+                )),
+            )
+            .child(
+                icon_button("details", Icon::PanelRight, "Details", self.info)
+                    .on_click(cx.listener(|v, _, w, cx| v.toggle_info(w, cx))),
+            );
+
+        div()
+            .absolute()
+            .bottom(px(18.))
+            .left_0()
+            .right_0()
+            .flex()
+            .justify_center()
+            .opacity(opacity)
+            .child(island)
     }
+
+    fn status_pill(&self) -> Div {
+        if self.status.is_empty() || self.loaded.is_none() {
+            return div();
+        }
+        let accent = if self.status_error {
+            Role::Error
+        } else {
+            Role::Muted
+        };
+        div()
+            .absolute()
+            .bottom(px(70.))
+            .left_0()
+            .right_0()
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .px_3()
+                    .py_1()
+                    .rounded_full()
+                    .bg(color(Role::Panel))
+                    .border_1()
+                    .border_color(color(if self.status_error {
+                        Role::Error
+                    } else {
+                        Role::Border
+                    }))
+                    .shadow_md()
+                    .text_size(TypeScale::sm())
+                    .text_color(color(accent))
+                    .child(self.status.clone()),
+            )
+    }
+
     fn viewport(&self, w: &Window, cx: &mut Context<Self>) -> Div {
         let [x, y, width, height] = self.geometry.rect(self.dims(), self.area(w));
         div()
             .relative()
-            .flex_1()
-            .min_w(px(0.))
-            .min_h(px(0.))
+            .size_full()
             .overflow_hidden()
             .bg(bd_gui::canvas_bg())
             .on_scroll(cx.listener(|v, e: &gpui::ScrollEvent, w, cx| {
@@ -286,12 +415,22 @@ impl Viewer {
             }))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|v, e: &gpui::MouseDownEvent, _, _| {
-                    v.drag = Some(e.position);
+                cx.listener(|v, e: &gpui::MouseDownEvent, w, cx| {
+                    if e.click_count == 2 && v.loaded.is_some() {
+                        v.drag = None;
+                        v.toggle_fit_or_actual(w, cx);
+                    } else {
+                        v.drag = Some(e.position);
+                        v.interact(cx);
+                    }
                 }),
             )
             .on_mouse_up(MouseButton::Left, cx.listener(|v, _, _, _| v.drag = None))
             .on_mouse_move(cx.listener(|v, e: &gpui::MouseMoveEvent, w, cx| {
+                if v.pointer != Some(e.position) {
+                    v.pointer = Some(e.position);
+                    v.interact(cx);
+                }
                 if e.pressed_button != Some(MouseButton::Left) {
                     v.drag = None;
                     return;
@@ -321,60 +460,140 @@ impl Viewer {
                         .items_center()
                         .gap_3()
                         .child(icon_view(Icon::Preview, 48., Role::Accent))
-                        .child(div().text_size(px(18.)).child("Open an image or PDF"))
-                        .child(div().text_color(color(Role::Muted)).child(
-                            if self.status.is_empty() {
-                                "Choose Open or press Ctrl+O".into()
-                            } else {
-                                self.status.clone()
-                            },
-                        )),
+                        .child(
+                            div()
+                                .text_size(TypeScale::lg())
+                                .text_color(color(Role::Body))
+                                .child("Open an image or PDF"),
+                        )
+                        .child(
+                            div()
+                                .text_size(TypeScale::base())
+                                .text_color(color(if self.status_error {
+                                    Role::Error
+                                } else {
+                                    Role::Muted
+                                }))
+                                .child(if self.status.is_empty() {
+                                    "Choose a file or press Ctrl+O".into()
+                                } else {
+                                    self.status.clone()
+                                }),
+                        )
+                        .child(
+                            row()
+                                .gap_2()
+                                .pt_1()
+                                .child(action_button(
+                                    "empty-open",
+                                    "Open file",
+                                    ButtonVariant::Primary,
+                                    available(!self.busy),
+                                    cx.listener(|v, _, _, cx| v.picker(cx)),
+                                ))
+                                .child(action_button(
+                                    "empty-path",
+                                    "Open path…",
+                                    ButtonVariant::Ghost,
+                                    available(!self.busy),
+                                    cx.listener(|v, _, w, cx| v.show_path(w, cx)),
+                                )),
+                        ),
                 )
             })
     }
-    fn info_panel(&self, w: &Window) -> Div {
+
+    fn info_overlay(&self, w: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(l) = self.loaded.as_ref() else {
-            return div();
+            return div().id("details-empty");
         };
-        let mut panel = col()
-            .w(px(if w.viewport_size().width >= px(760.) {
-                260.
-            } else {
-                210.
-            }))
-            .flex_none()
-            .h_full()
+        let panel_w = px(if w.viewport_size().width >= px(760.) {
+            268.
+        } else {
+            220.
+        });
+        let max_h = (w.viewport_size().height - px(HEADER_HEIGHT + 92.)).max(px(160.));
+        let mut panel = card()
+            .id("details-overlay")
+            .absolute()
+            .right(px(14.))
+            .top(px(HEADER_HEIGHT + 12.))
+            .w(panel_w)
+            .max_h(max_h)
+            .overflow_y_scroll()
+            .rounded(Shape::lg())
+            .shadow_lg()
+            .occlude()
+            .on_hover(cx.listener(|v, over, _, cx| v.set_controls_hovered(*over, cx)))
             .p_3()
-            .gap_3()
-            .overflow_hidden()
-            .bg(color(Role::Panel))
-            .child(div().text_size(px(16.)).child("Details"))
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                row()
+                    .justify_between()
+                    .items_center()
+                    .child(
+                        div()
+                            .text_size(TypeScale::base())
+                            .text_color(color(Role::Body))
+                            .child("Details"),
+                    )
+                    .child(
+                        icon_button("close-details", Icon::Close, "Close details", false).on_click(
+                            cx.listener(|v, _, w, cx| {
+                                v.info = false;
+                                w.focus(&v.focus, cx);
+                                v.interact(cx);
+                            }),
+                        ),
+                    ),
+            )
             .child(divider_h())
-            .child(format!("Format   {}", l.format))
-            .child(format!("Dimensions   {} × {}", l.width, l.height))
-            .child(format!(
-                "Scale   {:.0}%",
-                100. * self.geometry.scale(self.dims(), self.area(w))
+            .child(detail_row("Format", l.format.to_string()))
+            .child(detail_row(
+                "Dimensions",
+                format!("{} × {}", l.width, l.height),
             ))
-            .child(format!("Size   {:.2} MiB", l.bytes as f64 / 1_048_576.))
+            .child(detail_row(
+                "Scale",
+                format!(
+                    "{:.0}%",
+                    100. * self.geometry.scale(self.dims(), self.area(w))
+                ),
+            ))
+            .child(detail_row(
+                "Size",
+                format!("{:.2} MiB", l.bytes as f64 / 1_048_576.),
+            ))
             .when(l.pages > 1, |d| {
-                d.child(format!("PDF page   {} / {}", l.page, l.pages))
+                d.child(detail_row("PDF page", format!("{} / {}", l.page, l.pages)))
             })
             .when(l.image.frame_count() > 1, |d| {
-                d.child(format!("Animation   {} frames", l.image.frame_count()))
+                d.child(detail_row(
+                    "Animation",
+                    format!("{} frames", l.image.frame_count()),
+                ))
             })
             .when(l.animation_limited, |d| {
                 d.child(
                     div()
+                        .text_size(TypeScale::sm())
                         .text_color(color(Role::Muted))
                         .child("Animation preview capped"),
                 )
             })
             .child(divider_h())
-            .child("EXIF");
+            .child(
+                div()
+                    .text_size(TypeScale::sm())
+                    .text_color(color(Role::Muted))
+                    .child("EXIF"),
+            );
         if l.exif.0.is_empty() {
             panel = panel.child(
                 div()
+                    .text_size(TypeScale::sm())
                     .text_color(color(Role::Muted))
                     .child("No supported metadata"),
             );
@@ -385,13 +604,14 @@ impl Viewer {
                     .gap_1()
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(TypeScale::sm())
                             .text_color(color(Role::Muted))
                             .child(*label),
                     )
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(TypeScale::base())
+                            .text_color(color(Role::Body))
                             .overflow_hidden()
                             .child(value.clone()),
                     ),
@@ -400,34 +620,28 @@ impl Viewer {
         panel
     }
 }
+
+fn detail_row(label: &'static str, value: String) -> Div {
+    row()
+        .justify_between()
+        .gap_2()
+        .text_size(TypeScale::sm())
+        .child(div().text_color(color(Role::Muted)).child(label))
+        .child(div().text_color(color(Role::Body)).child(value))
+}
+
 impl gpui::Render for Viewer {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let opacity = self.chrome_opacity(w, cx);
+        let chrome_visible = opacity > 0.01;
         let has_info = self.info && self.loaded.is_some();
         let title = self
             .files
             .get(self.index)
             .and_then(|p| p.file_name())
             .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "No document open".into());
-        let summary = self
-            .loaded
-            .as_ref()
-            .map(|l| {
-                format!(
-                    "{} / {}  ·  {} × {}  ·  {:.0}%{}",
-                    self.index + 1,
-                    self.files.len(),
-                    l.width,
-                    l.height,
-                    100. * self.geometry.scale(self.dims(), self.area(w)),
-                    if l.format == "PDF" && w.viewport_size().width < px(780.) {
-                        format!("  ·  Page {} / {}", l.page, l.pages)
-                    } else {
-                        String::new()
-                    }
-                )
-            })
-            .unwrap_or_default();
+            .unwrap_or_else(|| "Viewer".into());
+
         keyboard_group(div().relative())
             .when(
                 matches!(w.window_decorations(), gpui::Decorations::Client { .. })
@@ -438,56 +652,56 @@ impl gpui::Render for Viewer {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .size_full()
-            .flex()
-            .flex_col()
             .bg(bd_gui::canvas_bg())
             .text_color(color(Role::Body))
-            .child(self.chrome(w, cx, title.clone()))
-            .when(self.more_open, |d| {
+            .child(self.viewport(w, cx))
+            .when(chrome_visible, |d| {
+                d.child(self.header(w, cx, title, opacity))
+            })
+            .when(chrome_visible && self.loaded.is_some(), |d| {
+                d.child(self.controls_island(w, cx, opacity))
+            })
+            .child(self.status_pill())
+            .when(has_info, |d| d.child(self.info_overlay(w, cx)))
+            .when(self.menu.is_expanded(), |d| {
                 d.child(gpui::deferred(
                     div()
                         .absolute()
                         .left_0()
                         .right_0()
-                        .top(px(bd_gui::HEADER_HEIGHT + 1.))
+                        .top(px(HEADER_HEIGHT + 1.))
                         .bottom_0()
                         .occlude()
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|v, _, w, cx| {
-                                v.more_open = false;
-                                w.focus(&v.focus, cx);
-                                cx.notify();
+                                v.apply_menu(HeaderMenuIntent::Dismiss, w, cx);
                             }),
                         ),
                 ))
-                .child(gpui::deferred(self.more(w, cx)).with_priority(1))
+                .when_some(self.menu.active_group, |d, group| {
+                    d.child(gpui::deferred(self.menu_dropdown(group, cx)).with_priority(1))
+                })
             })
             .when(self.show_address, |d| {
-                d.child(self.path_bar(cx)).child(divider_h())
-            })
-            .child(
-                div()
-                    .flex_1()
-                    .min_h(px(0.))
-                    .flex()
-                    .child(self.viewport(w, cx))
-                    .when(has_info, |d| d.child(divider_v()).child(self.info_panel(w))),
-            )
-            .when(self.loaded.is_some() || !self.status.is_empty(), |d| {
-                d.child(divider_h()).child(
-                    row()
-                        .h(px(28.))
-                        .px_2()
-                        .gap_2()
-                        .text_size(px(12.))
-                        .text_color(color(Role::Muted))
-                        .child(div().flex_1().overflow_hidden().child(self.status.clone()))
-                        .when(w.viewport_size().width < px(780.), |d| {
-                            d.child(div().flex_1().overflow_hidden().child(title))
-                        })
-                        .child(summary),
-                )
+                d.child(gpui::deferred(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .top(px(HEADER_HEIGHT + 1.))
+                        .bottom_0()
+                        .occlude()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|v, _, w, cx| {
+                                v.show_address = false;
+                                w.focus(&v.focus, cx);
+                                v.interact(cx);
+                            }),
+                        ),
+                ))
+                .child(gpui::deferred(self.path_overlay(cx)).with_priority(1))
             })
             .children(resize_grips(w))
     }
