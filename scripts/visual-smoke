@@ -25,19 +25,36 @@ def test(kit):
         desktop.move(window.x + 700, window.y + 520)
         stem = name.replace(".", "-")
         menu = lambda step: window.image(f"{stem}-{step}", (40, 4, 260, 160))
-        path = lambda step: window.image(f"{stem}-{step}", (0, 44, window.width, 118))
-        menu_before, path_before = menu("view"), path("view")
+        details = lambda step: window.image(
+            f"{stem}-{step}",
+            (window.width // 2 - 220, window.height - 320, window.width // 2 + 240, window.height - 60),
+        )
+        menu_before, details_before = menu("view"), details("view")
         window.click(24, 21)
         window.click(62, 21)
         assert differs(menu_before, menu("menu")), "the File menu dropdown must open"
         window.click(700, 500)
         assert not differs(menu_before, menu("menu-closed")), "outside click must close the menu"
-        window.click(24, 21)
-        window.click(62, 21)
-        window.click(120, 100)
-        assert differs(path_before, path("path")), "the path overlay must open"
+        desktop.key("i")
+        assert differs(details_before, details("details")), "Details must open above the bottom island"
         desktop.key("escape")
-        assert not differs(path_before, path("path-closed")), "Escape must close the path overlay"
+        assert not differs(details_before, details("details-closed")), "Escape must close Details"
+        if name == "wallpaper.png":
+            window.click(24, 21)
+            window.click(62, 21)
+            window.click(120, 96)
+            closed = window.image("wallpaper-closed")
+            assert differs(menu_before, closed.crop((40, 4, 260, 160))) or differs(
+                details_before,
+                closed.crop(
+                    (
+                        window.width // 2 - 220,
+                        window.height - 320,
+                        window.width // 2 + 240,
+                        window.height - 60,
+                    )
+                ),
+            ), "File -> Close must return to the empty state"
         if name != "synthetic.png":
             app.terminate()
             desktop.windows(0)

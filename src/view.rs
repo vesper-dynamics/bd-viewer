@@ -1,14 +1,12 @@
 //! Shared native controls and asynchronous decode, with generation-safe state.
 mod render;
-use bd_gui::{HeaderMenuIntent, HeaderMenuState, TextField, motion::ContextChrome};
+use bd_gui::{HeaderMenuIntent, HeaderMenuState, motion::ContextChrome};
 use bd_viewer::{
     catalog,
     decode::{self, Loaded},
     geometry::Geometry,
 };
-use gpui::{
-    AppContext, Context, Entity, FocusHandle, Focusable, PathPromptOptions, Pixels, Point, Window,
-};
+use gpui::{Context, FocusHandle, PathPromptOptions, Pixels, Point, Window};
 use std::{
     path::PathBuf,
     time::{Duration, Instant},
@@ -27,23 +25,17 @@ pub struct Viewer {
     status_generation: u64,
     geometry: Geometry,
     info: bool,
-    show_address: bool,
     menu: HeaderMenuState,
     chrome: ContextChrome,
     chrome_hold_generation: u64,
     controls_hovered: bool,
     pointer: Option<Point<Pixels>>,
     focus: FocusHandle,
-    address: Entity<TextField>,
     drag: Option<Point<Pixels>>,
     generation: u64,
 }
 impl Viewer {
     pub fn new(path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let address = cx.new(|cx| {
-            TextField::new("Location", "Path to image, PDF or folder…", "", 16384, cx)
-                .expect("valid empty field")
-        });
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let mut v = Self {
@@ -56,14 +48,12 @@ impl Viewer {
             status_generation: 0,
             geometry: Geometry::default(),
             info: false,
-            show_address: false,
             menu: HeaderMenuState::default(),
             chrome: ContextChrome::new(Instant::now()),
             chrome_hold_generation: 0,
             controls_hovered: false,
             pointer: None,
             focus,
-            address,
             drag: None,
             generation: 0,
         };
@@ -79,7 +69,6 @@ impl Viewer {
         self.loaded.is_none()
             || self.busy
             || self.menu.is_expanded()
-            || self.show_address
             || self.info
             || self.controls_hovered
             || self.status_error
@@ -163,14 +152,29 @@ impl Viewer {
         self.interact(cx);
     }
     fn dismiss_overlays(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let had_overlay = self.menu.is_expanded() || self.show_address || self.info;
+        let had_overlay = self.menu.is_expanded() || self.info;
         self.menu.dismiss();
-        self.show_address = false;
         self.info = false;
         if had_overlay {
             w.focus(&self.focus, cx);
             self.interact(cx);
         }
+    }
+    fn close_document(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.generation += 1;
+        self.busy = false;
+        self.files.clear();
+        self.index = 0;
+        if let Some(old) = self.loaded.take() {
+            cx.drop_image(old.image, None);
+        }
+        self.geometry = Geometry::default();
+        self.info = false;
+        self.drag = None;
+        self.menu.dismiss();
+        self.clear_status();
+        w.focus(&self.focus, cx);
+        self.interact(cx);
     }
     fn open(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if self.busy {
@@ -206,8 +210,6 @@ impl Viewer {
                         v.files = files;
                         v.index = index;
                         v.set_result(loaded, cx);
-                        v.sync_address(cx);
-                        v.show_address = false;
                         v.menu.dismiss();
                         v.geometry = Geometry::default();
                         v.interact(cx);
@@ -222,26 +224,6 @@ impl Viewer {
         })
         .detach();
         self.interact(cx);
-    }
-    fn sync_address(&mut self, cx: &mut Context<Self>) {
-        if let Some(path) = self.files.get(self.index).and_then(|p| p.to_str()) {
-            self.address.update(cx, |field, cx| {
-                let _ = field.set_text(path.to_owned(), cx);
-            });
-        }
-    }
-    fn show_path(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.menu.dismiss();
-        self.show_address = true;
-        w.focus(&self.address.read(cx).focus_handle(cx), cx);
-        self.interact(cx);
-    }
-    fn open_address(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let path = PathBuf::from(self.address.read(cx).text());
-        if !path.as_os_str().is_empty() {
-            w.focus(&self.focus, cx);
-            self.open(path, cx);
-        }
     }
     fn set_result(&mut self, result: Result<Loaded, String>, cx: &mut Context<Self>) {
         match result {
@@ -287,7 +269,6 @@ impl Viewer {
                 }
                 v.index = index;
                 v.set_result(result, cx);
-                v.sync_address(cx);
                 v.interact(cx);
             });
         })
@@ -359,7 +340,7 @@ impl Viewer {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Open image or PDF".into()),
+            prompt: Some("Open".into()),
         });
         cx.spawn(async move |weak, cx| {
             if let Ok(Ok(Some(paths))) = paths.await
@@ -418,7 +399,7 @@ impl Viewer {
         }
         let key = &event.keystroke;
         let mods = &key.modifiers;
-        if key.key == "escape" && (self.show_address || self.menu.is_expanded() || self.info) {
+        if key.key == "escape" && (self.menu.is_expanded() || self.info) {
             self.dismiss_overlays(w, cx);
             w.prevent_default();
             cx.stop_propagation();
@@ -426,18 +407,14 @@ impl Viewer {
         }
         if mods.control && key.key == "o" {
             self.picker(cx);
+            w.prevent_default();
+            cx.stop_propagation();
             return;
         }
-        if mods.control && key.key == "l" {
-            self.show_path(w, cx);
-            return;
-        }
-        if self.address.read(cx).focus_handle(cx).is_focused(w) {
-            if key.key == "enter" && !event.is_held {
-                self.open_address(w, cx);
-                w.prevent_default();
-                cx.stop_propagation();
-            }
+        if mods.control && key.key == "w" && (self.loaded.is_some() || !self.files.is_empty()) {
+            self.close_document(w, cx);
+            w.prevent_default();
+            cx.stop_propagation();
             return;
         }
         if mods.control || mods.alt || mods.platform || mods.function {
