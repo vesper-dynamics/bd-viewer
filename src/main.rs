@@ -1,6 +1,6 @@
 //! Open a single file/folder or a native OS picker; no writes to source documents.
 mod view;
-use gpui::{App, AppContext};
+use bd_gui::ui::App;
 use std::path::PathBuf;
 fn main() {
     let mut headless = false;
@@ -49,7 +49,7 @@ fn main() {
         std::process::exit(2)
     }
     let app = if headless {
-        gpui_platform::headless()
+        bd_gui::headless_application()
     } else {
         bd_gui::application()
     };
@@ -57,20 +57,17 @@ fn main() {
     let result = passed.clone();
     app.run(move |cx: &mut App| {
         cx.on_window_closed(|cx, _| cx.quit()).detach();
-        bd_gui::start_theme_sync(cx, bd_gui::DesktopTheme::Dragon, None);
-        let Ok(spec) = bd_gui::AppWindowSpec::standard("org.babydragon.viewer") else {
+        bd_gui::start_theme_sync(cx);
+        let Ok(opened) = bd_gui::open_standard_window(
+            cx,
+            "org.babydragon.viewer",
+            "Baby Dragon Viewer",
+            true,
+            move |window, cx| view::Viewer::new(path, window, cx),
+        ) else {
             cx.quit();
             return;
         };
-        let mut options = spec.options(cx, None);
-        #[cfg(target_os = "linux")]
-        {
-            options.window_background = gpui::WindowBackgroundAppearance::Transparent;
-        }
-        let opened = cx.open_window(options, move |window, cx| {
-            window.set_window_title("Baby Dragon Viewer");
-            cx.new(|cx| view::Viewer::new(path, window, cx))
-        });
         cx.spawn(async move |cx| match opened.await {
             Ok(window) => {
                 cx.update(|cx| cx.activate(true));

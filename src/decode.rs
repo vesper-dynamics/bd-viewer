@@ -4,7 +4,7 @@ use crate::{
     exif::{Exif, parse},
     pdf,
 };
-use gpui::RenderImage;
+use bd_gui::ui::RenderImage;
 use image::{
     AnimationDecoder, Frame, ImageDecoder, ImageFormat, ImageReader, RgbaImage,
     codecs::gif::GifDecoder,

@@ -3,10 +3,17 @@ use super::Viewer;
 use bd_gui::{
     ActionAvailability, ButtonVariant, HEADER_HEIGHT, HeaderMenuIntent, Icon, Role, Shape,
     TypeScale, action_button, card, col, color, divider_h, divider_v, header_identity,
-    header_menu_dropdown, header_menu_left, header_menu_region, header_window_buttons, icon_button,
-    keyboard_group, media_controls::media_island, resize_grips, row, titlebar_shell,
+    header_menu_backdrop, header_menu_dropdown, header_menu_left, header_menu_region,
+    header_window_buttons, icon_button,
+    media_controls::media_island,
+    prelude::*,
+    resize_grips, row, titlebar_shell,
+    ui::{
+        Context, Decorations, Div, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
+        ObjectFit, Render, ScrollEvent, Window, deferred, div, img, px,
+    },
+    window_frame,
 };
-use gpui::{Context, Div, IntoElement, MouseButton, Window, div, img, prelude::*, px};
 
 fn available(ok: bool) -> ActionAvailability {
     if ok {
@@ -24,7 +31,7 @@ impl Viewer {
         title: String,
         opacity: f32,
     ) -> impl IntoElement {
-        let client = matches!(w.window_decorations(), gpui::Decorations::Client { .. });
+        let client = matches!(w.window_decorations(), Decorations::Client { .. });
         let has_doc = self.loaded.is_some();
         let groups: &[&str] = if has_doc {
             &["File", "View"]
@@ -481,7 +488,7 @@ impl Viewer {
             .size_full()
             .overflow_hidden()
             .bg(bd_gui::canvas_bg())
-            .on_scroll(cx.listener(|v, e: &gpui::ScrollEvent, w, cx| {
+            .on_scroll(cx.listener(|v, e: &ScrollEvent, w, cx| {
                 let dy = f32::from(e.delta.pixel_delta(px(24.)).y);
                 if dy.is_finite() && dy != 0. {
                     v.zoom((dy * 0.003).clamp(-0.7, 0.7).exp(), w, cx);
@@ -489,7 +496,7 @@ impl Viewer {
             }))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|v, e: &gpui::MouseDownEvent, w, cx| {
+                cx.listener(|v, e: &MouseDownEvent, w, cx| {
                     if v.info {
                         v.info = false;
                         w.focus(&v.focus, cx);
@@ -506,7 +513,7 @@ impl Viewer {
                 }),
             )
             .on_mouse_up(MouseButton::Left, cx.listener(|v, _, _, _| v.drag = None))
-            .on_mouse_move(cx.listener(|v, e: &gpui::MouseMoveEvent, w, cx| {
+            .on_mouse_move(cx.listener(|v, e: &MouseMoveEvent, w, cx| {
                 if v.pointer != Some(e.position) {
                     v.pointer = Some(e.position);
                     v.interact(cx);
@@ -531,7 +538,7 @@ impl Viewer {
                         .top(px(y))
                         .w(px(width))
                         .h(px(height))
-                        .object_fit(gpui::ObjectFit::Contain),
+                        .object_fit(ObjectFit::Contain),
                 )
             })
             .when(self.loaded.is_none(), |d| {
@@ -572,7 +579,7 @@ fn detail_row(label: &'static str, value: String) -> Div {
         .child(div().text_color(color(Role::Body)).child(value))
 }
 
-impl gpui::Render for Viewer {
+impl Render for Viewer {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let opacity = self.chrome_opacity(w, cx);
         let chrome_visible = opacity > 0.01;
@@ -583,18 +590,9 @@ impl gpui::Render for Viewer {
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_default();
 
-        keyboard_group(div().relative())
-            .when(
-                matches!(w.window_decorations(), gpui::Decorations::Client { .. })
-                    && !w.is_maximized()
-                    && !w.is_fullscreen(),
-                |d| d.rounded_xl().overflow_hidden(),
-            )
+        window_frame(w)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
-            .size_full()
-            .bg(bd_gui::canvas_bg())
-            .text_color(color(Role::Body))
             .child(self.viewport(w, cx))
             .when(chrome_visible, |d| {
                 d.child(self.header(w, cx, title, opacity))
@@ -604,23 +602,11 @@ impl gpui::Render for Viewer {
             })
             .child(self.status_pill())
             .when(self.menu.is_expanded(), |d| {
-                d.child(gpui::deferred(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        .top(px(HEADER_HEIGHT + 1.))
-                        .bottom_0()
-                        .occlude()
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|v, _, w, cx| {
-                                v.apply_menu(HeaderMenuIntent::Dismiss, w, cx);
-                            }),
-                        ),
-                ))
+                d.child(header_menu_backdrop(cx.listener(|v, _, w, cx| {
+                    v.apply_menu(HeaderMenuIntent::Dismiss, w, cx);
+                })))
                 .when_some(self.menu.active_group, |d, group| {
-                    d.child(gpui::deferred(self.menu_dropdown(group, cx)).with_priority(1))
+                    d.child(deferred(self.menu_dropdown(group, cx)).with_priority(1))
                 })
             })
             .children(resize_grips(w))

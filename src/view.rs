@@ -1,12 +1,15 @@
 //! Shared native controls and asynchronous decode, with generation-safe state.
 mod render;
-use bd_gui::{HeaderMenuIntent, HeaderMenuState, motion::ContextChrome};
+use bd_gui::{
+    HeaderMenuIntent, HeaderMenuState,
+    motion::ContextChrome,
+    ui::{Context, FocusHandle, KeyDownEvent, PathPromptOptions, Pixels, Point, Window},
+};
 use bd_viewer::{
     catalog,
     decode::{self, Loaded},
     geometry::Geometry,
 };
-use gpui::{Context, FocusHandle, PathPromptOptions, Pixels, Point, Window};
 use std::{
     path::PathBuf,
     time::{Duration, Instant},
@@ -393,7 +396,7 @@ impl Viewer {
             self.interact(cx);
         }
     }
-    fn key(&mut self, event: &gpui::KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+    fn key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         if w.default_prevented() {
             return;
         }
