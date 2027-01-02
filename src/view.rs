@@ -2,7 +2,7 @@
 mod render;
 use bd_gui::{
     HeaderMenuIntent, HeaderMenuState,
-    motion::ContextChrome,
+    motion::{ContextChrome, MotionPolicy},
     ui::{Context, FocusHandle, KeyDownEvent, PathPromptOptions, Pixels, Point, Window},
 };
 use bd_viewer::{
@@ -88,9 +88,12 @@ impl Viewer {
                     return;
                 }
                 let now = Instant::now();
-                if v.chrome
-                    .update(now, CHROME_HOLD, v.chrome_pinned(), cx.reduce_motion())
-                {
+                if v.chrome.update(
+                    now,
+                    CHROME_HOLD,
+                    v.chrome_pinned(),
+                    MotionPolicy::from_app(cx),
+                ) {
                     cx.notify();
                 }
             });
@@ -100,8 +103,12 @@ impl Viewer {
     fn interact(&mut self, cx: &mut Context<Self>) {
         let now = Instant::now();
         self.chrome.interact(now);
-        self.chrome
-            .update(now, CHROME_HOLD, self.chrome_pinned(), cx.reduce_motion());
+        self.chrome.update(
+            now,
+            CHROME_HOLD,
+            self.chrome_pinned(),
+            MotionPolicy::from_app(cx),
+        );
         self.schedule_chrome_fade(cx);
         cx.notify();
     }
@@ -114,8 +121,12 @@ impl Viewer {
         if hovered {
             self.chrome.interact(now);
         }
-        self.chrome
-            .update(now, CHROME_HOLD, self.chrome_pinned(), cx.reduce_motion());
+        self.chrome.update(
+            now,
+            CHROME_HOLD,
+            self.chrome_pinned(),
+            MotionPolicy::from_app(cx),
+        );
         if !hovered {
             self.schedule_chrome_fade(cx);
         }
@@ -441,9 +452,13 @@ impl Viewer {
     }
     fn chrome_opacity(&mut self, w: &mut Window, cx: &mut Context<Self>) -> f32 {
         let now = Instant::now();
-        self.chrome
-            .update(now, CHROME_HOLD, self.chrome_pinned(), cx.reduce_motion());
-        if self.chrome.moving(now) {
+        self.chrome.update(
+            now,
+            CHROME_HOLD,
+            self.chrome_pinned(),
+            MotionPolicy::from_app(cx),
+        );
+        if self.chrome.is_moving(now) {
             w.request_animation_frame();
         }
         self.chrome.opacity(now)

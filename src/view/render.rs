@@ -4,13 +4,12 @@ use bd_gui::{
     ActionAvailability, ButtonVariant, HEADER_HEIGHT, HeaderMenuIntent, Icon, Role, Shape,
     TypeScale, action_button, card, col, color, divider_h, divider_v, header_identity,
     header_menu_backdrop, header_menu_dropdown, header_menu_left, header_menu_region,
-    header_window_buttons, icon_button,
-    media_controls::media_island,
+    header_window_buttons, icon_button, media_island,
     prelude::*,
     resize_grips, row, titlebar_shell,
     ui::{
-        Context, Decorations, Div, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
-        ObjectFit, Render, ScrollEvent, Window, deferred, div, img, px,
+        Context, Div, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, ObjectFit, Render,
+        ScrollEvent, Window, deferred, div, img, px,
     },
     window_frame,
 };
@@ -31,7 +30,7 @@ impl Viewer {
         title: String,
         opacity: f32,
     ) -> impl IntoElement {
-        let client = matches!(w.window_decorations(), Decorations::Client { .. });
+        let client = bd_gui::is_client_decorated(w);
         let has_doc = self.loaded.is_some();
         let groups: &[&str] = if has_doc {
             &["File", "View"]
