@@ -6,7 +6,7 @@
 
 Part of [Baby Dragon](https://github.com/vesper-dynamics/baby-dragon), built in Rust using GPUI and shared suite components.
 
-**Status:** active development (0.5.0-dev). Image browsing, bounded PDF rendering and explicit Baby Dragon screen capture work; physical high-refresh and input testing continue.
+**Status:** active development (0.5.1). Image browsing, bounded PDF rendering and explicit Baby Dragon screen capture work; physical high-refresh and input testing continue.
 
 ![Baby Dragon Viewer displaying the Vesper Dusk wallpaper at fit-to-window scale](assets/screenshots/main.png)
 
