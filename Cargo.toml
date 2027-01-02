@@ -8,7 +8,7 @@ description = "Native image and PDF viewer"
 repository = "https://github.com/vesper-dynamics/bd-viewer"
 
 [dependencies]
-bd-gui = { version = "^0.7.0", path = "../bd-gui" }
+bd-gui = { version = "^0.8.0", path = "../bd-gui" }
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 rustix = { version = "=1.1.7", features = ["fs", "event"] }
 tempfile = "3"
